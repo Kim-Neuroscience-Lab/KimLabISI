@@ -1,0 +1,48 @@
+{
+  "display": {
+    "index": null,
+    "distance_cm": 10.0,
+    "width_cm": null,
+    "height_cm": null,
+    "angle_horizontal_deg": 0.0,
+    "angle_vertical_deg": 0.0,
+    "scale_factor": 1.0,
+    "target_fps_divisor": 1,
+    "fps_measured": null
+  },
+  "stimulus": {
+    "bar_width_deg": 20.0,
+    "background_luminance": 0.0,
+    "luminance_min": 0.0,
+    "luminance_max": 1.0,
+    "checker_size_deg": 25.0,
+    "drift_speed_deg_per_sec": 9.0,
+    "strobe_frequency_hz": 6.0,
+    "baseline_duration_sec": 5.0,
+    "interval_duration_sec": 5.0
+  },
+  "camera": {
+    "index": null,
+    "width_px": null,
+    "height_px": null,
+    "exposure_us": null,
+    "gain": null,
+    "use_hardware_timestamps": true
+  },
+  "acquisition": {
+    "num_cycles": 10,
+    "directions": [
+      "LR",
+      "RL",
+      "TB",
+      "BT"
+    ],
+    "save_directory": "data",
+    "name": "session"
+  },
+  "analysis": {
+    "coherence_threshold": 0.3,
+    "smoothing_sigma": 3.0,
+    "vfs_threshold_multiplier": 1.5
+  }
+}

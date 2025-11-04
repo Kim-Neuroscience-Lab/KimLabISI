@@ -1,78 +1,72 @@
-# ISI Macroscope Documentation
+# KimLabISI Documentation
 
-**Last Updated**: 2025-10-14
-**Project**: KimLabISI - Intrinsic Signal Imaging Control System
+Pure-Python implementation of Intrinsic Signal Imaging for retinotopic mapping.
 
-> Comprehensive documentation for the ISI Macroscope control system, including architecture, component details, guides, and decision records.
+## Quick Start
 
----
+1. **Install dependencies**
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-## Quick Links
+2. **Run the application**
+   ```bash
+   python -m isi.main
+   ```
 
-- **Recent changes?** → [Changelog](changes/CHANGELOG.md)
-- **System architecture?** → [Architecture Overview](architecture/README.md)
-- **Troubleshooting?** → [Troubleshooting Guide](guides/troubleshooting.md)
-- **Architecture decisions?** → [Architecture Decision Records](adr/README.md)
-- **Active audits?** → [Audits](audits/)
+3. **Workflow**
+   - Generate stimulus library
+   - Connect camera
+   - Configure acquisition parameters
+   - Run acquisition
+   - Analyze recorded session
 
----
+## Documentation
 
-## General Notes
+- [Architecture](architecture.md) - System design and components
+- [Scientific Validity](scientific-validity.md) - Timing guarantees and validation
+- [Stimulus Generation](stimulus-generation.md) - How stimuli are created
+- [Acquisition Flow](acquisition-flow.md) - Acquisition sequence details
+- [Analysis Pipeline](analysis-pipeline.md) - Fourier analysis algorithms
 
-- \*_Always use real date and time stamps_ when making new incrimental status update or audit files or updating living documents and properly organize the files in the `audits/`, `changes/`, `adr/`, etc. directories.
-- When making a change, update the CHANGELOG.md([CHANGELOG.md](changes/CHANGELOG.md)) following the usage guidelines in the [CHANGELOG.md](changes/CHANGELOG.md) file.
-- When adding todo items, update the TODO.md([TODO.md](TODO.md)) following the usage guidelines in the [TODO.md](TODO.md) file.
-- When writing an audit, the audit file should be named with the timestamp in the filename format: `YYYY-MM-DD-HHMM_ORIGINALNAME.md` and placed in the `audits/` directory.
+## Key Features
 
-## Documentation Structure
+### Frame-Based Timing
+All timing is frame-based, not time-based. The number of frames in a sweep is determined by spatial parameters during stimulus generation, not hardcoded.
 
-### 📐 Architecture
+### Hardware Timestamps
+Both camera and stimulus use hardware timestamps for microsecond precision. Post-hoc timestamp matching ensures accurate synchronization.
 
-High-level system design and architectural decisions:
+### Independent Threads
+Camera and stimulus run completely independently with no synchronization during acquisition. This ensures:
+- Zero dropped camera frames
+- Absolute VSync-locked stimulus timing
+- No interference between systems
 
-- [Architecture Overview](architecture/README.md) - System design philosophy and patterns
-- [Logging Architecture](architecture/logging.md) - Unified logging across backend and frontend
+### GPU Acceleration
+- Stimulus generation: PyTorch GPU rendering
+- Stimulus display: OpenGL hardware acceleration
+- Analysis (optional): GPU-accelerated FFT
 
-### 🔧 Components
+## System Requirements
 
-Deep-dives into each major component:
+- Python 3.10+
+- PyQt6 (free, GPL)
+- NVIDIA/AMD GPU (recommended) or CPU fallback
+- Industrial camera with hardware timestamp support
+- Calibrated display at known refresh rate
 
-- [Acquisition System](components/acquisition-system.md) - Camera-triggered acquisition
-- [Analysis Pipeline](components/analysis-pipeline.md) - ISI analysis algorithms
-- [Camera System](components/camera-system.md) - Camera control and frame capture
-- [Stimulus System](components/stimulus-system.md) - Stimulus generation and playback
-- [Parameter Manager](components/parameter-manager.md) - Configuration management
-- [Shared Memory](components/data-recording.md) - Data recording
+## Scientific Validity
 
-### 📋 Architecture Decision Records (ADRs)
+This implementation preserves scientific rigor:
+- ✅ Hardware timestamps (camera and stimulus)
+- ✅ Post-hoc synchronization (independent capture/presentation)
+- ✅ Complete data provenance in HDF5
+- ✅ Validated Fourier analysis algorithms
+- ✅ Frame-based timing (not time-based)
 
-Documented architectural decisions with rationale:
+## References
 
-- [ADR Index](adr/README.md) - All ADRs with status
-- [ADR Template](adr/template.md) - Template for new ADRs
-
-### 🔍 Audits
-
-Active and resolved technical audits:
-
-- [Active Audits](audits/)
-
-When documenting an audit, place the md file in the `audits/` directory with the timestamp in the filename format: `YYYY-MM-DD-HHMM_ORIGINALNAME.md`
-
-### 📝 Changes
-
-- [Change log](changes/CHANGELOG.md) - Living change log
-
-### 📚 References
-
-Scientific papers and external documentation:
-
-- [Reference Index](references/) - All references
-
-### 🗄️ Archive
-
-Historical documentation (read-only):
-
-- [Archive Index](archive/) - Archived documents by date
-
-Should be named with the timestamp in the filename format: `YYYY-MM-DD-HHMM_ORIGINALNAME.md`
+- Kalatsky, V. A., & Stryker, M. P. (2003). New paradigm for optical imaging: temporally encoded maps of intrinsic signal. *Neuron*, 38(4), 529-545.
+- Zhuang, J., et al. (2017). An extended retinotopic map of mouse cortex. *eLife*, 6, e18372.
+- Juavinett, A. L., et al. (2017). Automated identification of mouse visual areas with intrinsic signal imaging. *Nature Protocols*, 12(1), 32-43.

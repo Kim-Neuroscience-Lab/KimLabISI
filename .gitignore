@@ -115,7 +115,29 @@ old_implementation/
 *.h5
 *.hdf5
 *.npy
+*.npz
 *.mat
 *.zip
+
+# Session data (new structure)
+data/*.h5
+data/*.hdf5
+data/*.npz
+data/**/*.h5
+data/**/*.hdf5
+data/**/*.npz
+
+# Old structure (archived)
 apps/backend/data/sessions/
 apps/backend/data/stimulus_library/
+
+# Stimulus libraries
+stimulus_library/
+*.npz
+
+# Logs
+*.log
+logs/
+
+# Local configuration (user-specific settings)
+isi_config.json

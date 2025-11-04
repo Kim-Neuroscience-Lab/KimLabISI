@@ -1,0 +1,32 @@
+# KimLabISI Requirements
+# Install with: pip install -r requirements.txt
+
+# GUI Framework
+PyQt6>=6.6.0
+
+# Scientific Plotting
+pyqtgraph>=0.13.0
+
+# GPU Acceleration
+torch>=2.0.0
+torchvision>=0.15.0
+
+# Scientific Computing
+numpy>=1.24.0
+scipy>=1.10.0
+
+# Camera Interface
+opencv-python>=4.7.0
+
+# Data Storage
+h5py>=3.8.0
+
+# Image Processing
+pillow>=10.0.0
+
+# Development Dependencies (optional)
+# Uncomment if needed:
+# pytest>=7.4.0
+# black>=23.0.0
+# mypy>=1.5.0
+# ruff>=0.1.0
