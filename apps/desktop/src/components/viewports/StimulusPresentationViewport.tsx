@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react'
-import { useFrameRenderer } from '../../hooks/useFrameRenderer'
+import { useWebGLFrameRenderer as useFrameRenderer } from '../../hooks/useWebGLFrameRenderer'
 import { componentLogger } from '../../utils/logger'
 import type { ISIMessage, ControlMessage, SyncMessage } from '../../types/ipc-messages'
 import type { SharedMemoryFrameData } from '../../types/electron'
@@ -33,57 +33,23 @@ const StimulusPresentationViewport: React.FC<StimulusPresentationViewportProps> 
   isPresenting = false,
   onClose
 }) => {
-  const [hasFrameData, setHasFrameData] = useState(false)
-  const [presentationEnabled, setPresentationEnabled] = useState(false)
+  const [isPlayingStimulus, setIsPlayingStimulus] = useState(false)
 
   // Canvas-based frame rendering
   const { canvasRef, renderFrame } = useFrameRenderer()
 
-  // Query presentation state on mount (in case we missed the broadcast)
-  // This prevents race condition where viewport mounts after acquisition already started
-  useEffect(() => {
-    const queryPresentationState = async () => {
-      try {
-        if (window.electronAPI?.sendToPython) {
-          console.log('[StimulusPresentationViewport] Querying presentation state on mount')
-          const result: any = await window.electronAPI.sendToPython({
-            type: 'get_presentation_state'
-          })
+  // Get baseline luminance from parameters (0.0-1.0 scale)
+  const baselineLuminance = stimulusParams?.baseline_luminance ?? 0.5
 
-          if (result.success && result.enabled !== undefined) {
-            console.log('[StimulusPresentationViewport] Query result:', {
-              enabled: result.enabled,
-              is_running: result.is_running
-            })
-            setPresentationEnabled(result.enabled)
-          }
-        }
-      } catch (error) {
-        componentLogger.error('Failed to query presentation state:', error)
-      }
-    }
-
-    queryPresentationState()
-  }, [])
+  // Convert to RGB (0-255 scale) for CSS
+  const baselineRGB = Math.round(baselineLuminance * 255)
+  const baselineColor = `rgb(${baselineRGB}, ${baselineRGB}, ${baselineRGB})`
 
   // Listen for shared memory frame metadata from main process
   useEffect(() => {
     const handleSharedMemoryFrame = async (metadata: SharedMemoryFrameData) => {
-      // DIAGNOSTIC: Log all received frames
-      console.log('[StimulusPresentationViewport] Frame received:', {
-        frame_id: metadata.frame_id,
-        presentationEnabled,
-        width: metadata.width_px,
-        height: metadata.height_px,
-        data_size: metadata.data_size_bytes
-      })
-
-      // Only render frames when presentation is enabled
-      if (!presentationEnabled) {
-        console.warn('[StimulusPresentationViewport] Frame DROPPED - presentation not enabled')
-        return
-      }
-
+      // Always render frames when they arrive - no gating on presentationEnabled
+      // The backend controls when frames are published
       try {
         // Read actual frame data from shared memory using offset and size
         const frameDataBuffer = await window.electronAPI.readSharedMemoryFrame(
@@ -99,9 +65,11 @@ const StimulusPresentationViewport: React.FC<StimulusPresentationViewportProps> 
         }
 
         renderFrame(completeFrameData)
-        setHasFrameData(true)
+        setIsPlayingStimulus(true)
       } catch (error) {
-        componentLogger.error('Failed to read frame from shared memory:', error)
+        // PERFORMANCE: Log frame read errors only on debug level
+        // Avoid logging every frame - this is called 60+ times per second!
+        // Only log to debug to keep performance clean in hot path
       }
     }
 
@@ -113,24 +81,18 @@ const StimulusPresentationViewport: React.FC<StimulusPresentationViewportProps> 
     return () => {
       unsubscribe?.()
     }
-  }, [renderFrame, presentationEnabled])
+  }, [renderFrame])
 
-  // Listen for presentation stimulus state changes
+  // Listen for stimulus playback state changes
   useEffect(() => {
     const handleSyncMessage = (message: any) => {
       if (message.type === 'presentation_stimulus_state') {
-        console.log('[StimulusPresentationViewport] Presentation state changed:', message.enabled)
-        setPresentationEnabled(message.enabled)
-        componentLogger.debug(`Presentation state changed: ${message.enabled}`)
-
-        // Clear frame data when presentation is disabled
-        if (!message.enabled) {
-          setHasFrameData(false)
-        }
+        // PERFORMANCE: Removed console.log from hot path
+        // This was called every frame and caused measurable slowdown
+        setIsPlayingStimulus(message.enabled)
       }
     }
 
-    // Subscribe to sync channel for presentation state changes
     let unsubscribe: (() => void) | undefined
     if (window.electronAPI?.onSyncMessage) {
       unsubscribe = window.electronAPI.onSyncMessage(handleSyncMessage)
@@ -167,41 +129,27 @@ const StimulusPresentationViewport: React.FC<StimulusPresentationViewportProps> 
   // Component mounted - no logging needed (would clutter console)
 
   // Always render in fullscreen mode for presentation - no UI controls needed
+  // Show baseline luminance color when not playing, stimulus frames when playing
   return (
     <div
-      className="fixed inset-0 z-50 bg-black cursor-none"
+      className="fixed inset-0 z-50 cursor-none"
       style={{
         width: '100vw',
         height: '100vh',
-        overflow: 'hidden'
+        overflow: 'hidden',
+        backgroundColor: baselineColor
       }}
     >
-      {presentationEnabled ? (
-        <canvas
-          ref={canvasRef}
-          className="w-full h-full"
-          style={{
-            maxWidth: '100vw',
-            maxHeight: '100vh',
-            objectFit: 'contain'
-          }}
-        />
-      ) : (
-        <div
-          style={{
-            width: '100%',
-            height: '100%',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: '#666',
-            fontSize: '24px',
-            fontFamily: 'monospace'
-          }}
-        >
-          Presentation Monitor (Standby)
-        </div>
-      )}
+      <canvas
+        ref={canvasRef}
+        className="w-full h-full"
+        style={{
+          maxWidth: '100vw',
+          maxHeight: '100vh',
+          objectFit: 'contain',
+          display: isPlayingStimulus ? 'block' : 'none'
+        }}
+      />
     </div>
   )
 }

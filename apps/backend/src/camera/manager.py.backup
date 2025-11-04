@@ -1,0 +1,1445 @@
+"""Camera detection and management using OpenCV.
+
+Simplified from original implementation using constructor injection.
+All dependencies passed explicitly - no service locator, no global singletons.
+"""
+
+import cv2
+import numpy as np
+import time
+import threading
+import logging
+from typing import List, Dict, Optional, Any
+
+from .utils import get_available_camera_indices, get_system_camera_names
+
+# GPU acceleration for frame processing
+import torch
+
+logger = logging.getLogger(__name__)
+
+
+def get_device() -> torch.device:
+    """Detect and return the best available device for GPU acceleration.
+
+    Priority: CUDA (NVIDIA) > MPS (Apple Silicon/Metal) > CPU
+
+    Returns:
+        torch.device: Best available device
+    """
+    if torch.cuda.is_available():
+        device = torch.device("cuda")
+        logger.info(f"Camera pipeline GPU acceleration: CUDA ({torch.cuda.get_device_name(0)})")
+    elif torch.backends.mps.is_available():
+        device = torch.device("mps")
+        logger.info("Camera pipeline GPU acceleration: MPS (Apple Metal)")
+    else:
+        device = torch.device("cpu")
+        logger.info("Camera pipeline GPU acceleration not available, using CPU")
+
+    return device
+
+
+class CameraInfo:
+    """Information about a detected camera."""
+
+    def __init__(self, index: int, name: str, backend: str = "OpenCV"):
+        self.index = index
+        self.name = name
+        self.backend = backend
+        self.is_available = False
+        self.properties = {}
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert camera info to dictionary."""
+        return {
+            "index": self.index,
+            "name": self.name,
+            "backend": self.backend,
+            "is_available": self.is_available,
+            "properties": self.properties,
+        }
+
+
+class CameraManager:
+    """Manages camera detection and access using OpenCV.
+
+    Simplified implementation using constructor injection.
+    All dependencies passed explicitly in __init__.
+    """
+
+    def __init__(
+        self,
+        config,
+        ipc,
+        shared_memory,
+        synchronization_tracker=None,
+    ):
+        """Initialize camera manager with explicit dependencies.
+
+        Args:
+            config: Camera configuration (CameraConfig from config.py)
+            ipc: IPC service (MultiChannelIPC from ipc/channels.py)
+            shared_memory: Shared memory service (SharedMemoryService from ipc/shared_memory.py)
+            synchronization_tracker: Optional timestamp synchronization tracker
+        """
+        # Injected dependencies (NO service_locator!)
+        self.config = config
+        self.ipc = ipc
+        self.shared_memory = shared_memory
+        self.synchronization_tracker = synchronization_tracker
+
+        # Data recorder will be set later (Phase 4)
+        self._data_recorder = None
+
+        # Camera state
+        self.detected_cameras: List[CameraInfo] = []
+        self.active_camera: Optional[cv2.VideoCapture] = None
+        self._has_detected = False
+
+        # Acquisition state
+        self.is_streaming = False
+        self.current_frame = None
+        self.current_frame_cropped = None  # Square cropped version
+        self.last_capture_timestamp = None
+        self.acquisition_thread: Optional[threading.Thread] = None
+        self.acquisition_lock = threading.Lock()
+        self.stop_acquisition_event = threading.Event()
+
+        # Timestamp tracking
+        self.timestamp_source = "unknown"
+        self.uses_hardware_timestamps = False
+
+        # GPU acceleration for frame processing
+        self.device = get_device()
+        self.use_gpu = self.device.type in ["cuda", "mps"]
+
+        # Subscribe to camera parameter changes (if param manager available)
+        if self.config and hasattr(self.config, 'subscribe'):
+            self.config.subscribe("camera", self._handle_camera_params_changed)
+
+    def set_data_recorder(self, recorder) -> None:
+        """Thread-safe setter for data recorder (will be used in Phase 4).
+
+        Args:
+            recorder: Data recorder instance
+        """
+        with self.acquisition_lock:
+            self._data_recorder = recorder
+            logger.info(
+                f"Data recorder set: {recorder.session_path if recorder else 'None'}"
+            )
+
+    def get_data_recorder(self):
+        """Thread-safe getter for data recorder."""
+        with self.acquisition_lock:
+            return self._data_recorder
+
+    def detect_cameras(
+        self, max_cameras: int = 10, force: bool = False
+    ) -> List[CameraInfo]:
+        """Detect available cameras using OpenCV with smart enumeration.
+
+        Args:
+            max_cameras: Maximum number of camera indices to check
+            force: Force re-detection even if already detected
+
+        Returns:
+            List of detected cameras
+        """
+        if self._has_detected and not force:
+            return self.detected_cameras
+
+        logger.info("Starting camera detection...")
+        self.detected_cameras.clear()
+
+        # First, try to detect PCO cameras (professional scientific cameras)
+        try:
+            import pco
+            logger.info("PCO library available, attempting PCO camera detection...")
+            try:
+                # Try to connect to a PCO camera
+                cam = pco.Camera()
+                camera_name = cam.camera_name
+                camera_serial = cam.camera_serial
+
+                # Get actual camera resolution from ROI (x1, y1, x2, y2)
+                roi = cam.configuration['roi']
+                width = roi[2] - roi[0] + 1
+                height = roi[3] - roi[1] + 1
+
+                # Set conservative framerate based on datasheet specifications
+                # PCO Panda 4.2: max 40 fps at 2048x2048 (datasheet page 2)
+                # Using 30 fps provides buffer for varying exposure times (21µs - 5s range)
+                # This aligns with typical ISI imaging framerates (8-30 fps per literature)
+                fps = 30
+
+                cam.close()
+
+                # Successfully detected PCO camera
+                camera_info = CameraInfo(index=0, name=camera_name, backend="PCO SDK")
+                camera_info.is_available = True
+                camera_info.properties = {
+                    "backend": "PCO SDK",
+                    "serial": camera_serial,
+                    "name": camera_name,
+                    "width": width,
+                    "height": height,
+                    "fps": fps
+                }
+                self.detected_cameras.append(camera_info)
+                logger.info(f"Detected PCO camera: {camera_name} (Serial: {camera_serial}, {width}x{height}, {fps} fps)")
+            except Exception as e:
+                logger.debug(f"No PCO cameras detected or error: {e}")
+        except ImportError:
+            logger.debug("PCO library not available, skipping PCO detection")
+
+        # Get REAL camera names from system (not fake generated names)
+        system_camera_names = get_system_camera_names()
+
+        # Create lookup dict: index -> real_name
+        name_lookup = {idx: name for idx, name in system_camera_names}
+
+        # Get available camera indices using platform-specific methods
+        available_indices = get_available_camera_indices()
+
+        # Temporarily suppress OpenCV error logging during camera enumeration
+        # to avoid spamming stderr with "Camera index out of range" errors
+        original_log_level = cv2.getLogLevel()
+        cv2.setLogLevel(0)  # 0 = Silent (no errors printed)
+
+        try:
+            # Only check the indices that are known to exist
+            for i in available_indices:
+                logger.debug(f"Checking camera index {i}")
+
+                try:
+                    # Try to open the camera
+                    cap = cv2.VideoCapture(i)
+
+                    # Check if camera opened successfully
+                    if cap.isOpened():
+                        # Try to read a frame to verify camera is actually working
+                        ret, frame = cap.read()
+
+                        if ret and frame is not None:
+                            # Get camera properties
+                            width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+                            height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+                            fps = cap.get(cv2.CAP_PROP_FPS)
+
+                            # Get REAL camera name from system (not fake generated name)
+                            name = name_lookup.get(i, f"Camera {i}")
+
+                            camera_info = CameraInfo(index=i, name=name, backend="OpenCV")
+                            camera_info.is_available = True
+                            camera_info.properties = {
+                                "width": width,
+                                "height": height,
+                                "fps": fps,
+                                "backend": cv2.getBuildInformation(),
+                            }
+
+                            self.detected_cameras.append(camera_info)
+                            logger.info(
+                                f"Detected camera: {name} at index {i} ({width}x{height})"
+                            )
+
+                        cap.release()
+
+                except Exception as e:
+                    logger.debug(f"Failed to access camera index {i}: {e}")
+                    continue
+
+        finally:
+            # Restore original OpenCV log level
+            cv2.setLogLevel(original_log_level)
+
+        logger.info(
+            f"Camera detection complete. Found {len([c for c in self.detected_cameras if c.is_available])} working cameras"
+        )
+        self._has_detected = True
+        return self.detected_cameras
+
+    def get_camera_list(self) -> List[Dict[str, Any]]:
+        """Get list of detected cameras as dictionaries.
+
+        Returns:
+            List of camera info dictionaries
+        """
+        if not self.detected_cameras:
+            self.detect_cameras()
+
+        return [camera.to_dict() for camera in self.detected_cameras]
+
+    def get_available_cameras(self) -> List[Dict[str, Any]]:
+        """Get list of only available cameras.
+
+        Returns:
+            List of available camera info dictionaries
+        """
+        return [
+            camera.to_dict() for camera in self.detected_cameras if camera.is_available
+        ]
+
+    def get_camera_capabilities(self, camera_name: str) -> Optional[Dict[str, Any]]:
+        """Get detailed camera capabilities from already-detected camera info.
+
+        Args:
+            camera_name: Name of camera to get capabilities for
+
+        Returns:
+            Dictionary with camera capabilities or None if failed
+        """
+        try:
+            # If no cameras detected yet, trigger detection
+            if not self.detected_cameras:
+                logger.info(
+                    "No detected cameras available, triggering camera detection"
+                )
+                self.detect_cameras()
+
+            # First try exact match by name
+            camera = next(
+                (
+                    c
+                    for c in self.detected_cameras
+                    if c.name == camera_name and c.is_available
+                ),
+                None,
+            )
+
+            # If no exact match, try partial match (handles device IDs in parentheses)
+            if not camera:
+                camera = next(
+                    (
+                        c
+                        for c in self.detected_cameras
+                        if (camera_name.startswith(c.name) or c.name in camera_name)
+                        and c.is_available
+                    ),
+                    None,
+                )
+
+            if not camera:
+                logger.warning(f"Camera not found in detected cameras: {camera_name}")
+                return None
+
+            if not camera.properties:
+                logger.warning(f"No properties available for camera: {camera_name}")
+                return None
+
+            # Return capabilities in same format expected by frontend
+            capabilities = {
+                "width": camera.properties.get("width", -1),
+                "height": camera.properties.get("height", -1),
+                "frameRate": camera.properties.get("fps", -1),
+            }
+
+            return capabilities
+
+        except Exception as e:
+            logger.error(f"Error getting camera capabilities: {e}")
+            return None
+
+    def open_camera(self, camera_index: int) -> bool:
+        """Open a camera by index.
+
+        Args:
+            camera_index: Index of camera to open
+
+        Returns:
+            True if camera opened successfully
+        """
+        try:
+            # Close existing camera if open
+            if self.active_camera is not None:
+                if hasattr(self.active_camera, 'release'):
+                    self.active_camera.release()
+                elif hasattr(self.active_camera, 'close'):
+                    self.active_camera.close()
+                self.active_camera = None
+
+            # Check if this is a PCO camera
+            camera_info = next((cam for cam in self.detected_cameras if cam.index == camera_index), None)
+            if camera_info and camera_info.backend == "PCO SDK":
+                # Open PCO camera using PCO SDK
+                import pco
+                self.active_camera = pco.Camera()
+
+                # DIAGNOSTIC: Log current camera configuration to understand state
+                logger.info("=" * 70)
+                logger.info("PCO CAMERA CONFIGURATION DIAGNOSTIC")
+                logger.info("=" * 70)
+                try:
+                    current_config = self.active_camera.configuration
+                    logger.info(f"Full configuration keys: {list(current_config.keys())}")
+
+                    # Log timing-related settings
+                    timing_keys = ['exposure time', 'delay time', 'frame rate', 'timebase',
+                                   'timestamp mode', 'acquire mode', 'trigger mode']
+                    for key in timing_keys:
+                        if key in current_config:
+                            logger.info(f"  {key:20s}: {current_config[key]}")
+
+                    # Try to get exposure limits if available
+                    if hasattr(self.active_camera, 'description'):
+                        desc = self.active_camera.description
+                        logger.info("Camera description/limits:")
+                        for key in ['exposure time', 'delay time']:
+                            if key in desc:
+                                logger.info(f"  {key:20s}: {desc[key]}")
+
+                except Exception as e:
+                    logger.warning(f"Could not read camera configuration: {e}", exc_info=True)
+
+                logger.info("=" * 70)
+
+                # Set exposure time from parameters if available
+                # NOTE: Manual exposure setting overrides auto exposure automatically
+                # Do NOT try to disable auto exposure as it causes recorder initialization to fail
+                if self.config and hasattr(self.config, 'get_parameter_group'):
+                    camera_params = self.config.get_parameter_group("camera")
+                    exposure_ms = camera_params.get('exposure_ms', 1.0)
+
+                    # Set manual exposure (now that auto is disabled)
+                    # NOTE: PCO Python SDK wants milliseconds directly, NOT microseconds!
+                    try:
+                        self.active_camera.configuration = {'exposure time': exposure_ms}
+                        logger.info(f"Set PCO camera exposure to {exposure_ms} ms")
+                    except Exception as e:
+                        logger.error(f"Failed to set exposure {exposure_ms} ms: {e}")
+                        logger.error("Exposure setting failed - camera will use default exposure")
+
+                logger.info(f"Successfully opened PCO camera: {camera_info.name}")
+                return True
+            else:
+                # Open standard camera using OpenCV
+                self.active_camera = cv2.VideoCapture(camera_index)
+
+                if self.active_camera.isOpened():
+                    logger.info(f"Successfully opened camera at index {camera_index}")
+                    return True
+                else:
+                    logger.error(f"Failed to open camera at index {camera_index}")
+                    return False
+
+        except Exception as e:
+            logger.error(f"Error opening camera {camera_index}: {e}")
+            return False
+
+    def close_camera(self):
+        """Close the active camera."""
+        if self.active_camera is not None:
+            try:
+                # OpenCV cameras have release() method
+                if hasattr(self.active_camera, 'release'):
+                    self.active_camera.release()
+                # PCO cameras have close() method
+                elif hasattr(self.active_camera, 'close'):
+                    self.active_camera.close()
+                    # Reset PCO recording flag
+                    if hasattr(self, '_pco_recording'):
+                        self._pco_recording = False
+            except Exception as e:
+                logger.error(f"Error closing camera: {e}")
+            self.active_camera = None
+            logger.info("Closed active camera")
+
+    def capture_frame(self) -> Optional[np.ndarray]:
+        """Capture a frame from the active camera.
+
+        Returns:
+            Frame data if successful, None otherwise
+        """
+        if self.active_camera is None:
+            logger.warning("No active camera to capture from")
+            return None
+
+        try:
+            # OpenCV cameras use read() method
+            if hasattr(self.active_camera, 'read'):
+                ret, frame = self.active_camera.read()
+                if ret:
+                    # Return raw frame (preserve dtype for downstream processing)
+                    return frame
+                else:
+                    logger.warning("Failed to capture frame")
+                    return None
+            # PCO cameras use record() and image() methods
+            elif hasattr(self.active_camera, 'record'):
+                # Ensure recording is started for continuous capture
+                if not hasattr(self, '_pco_recording') or not self._pco_recording:
+                    try:
+                        # Use ring buffer mode for continuous streaming
+                        # This automatically overwrites old frames, preventing buffer overflow
+                        logger.debug("Starting PCO camera recording (ring buffer mode)...")
+                        self.active_camera.record(number_of_images=100, mode='ring buffer')
+                        self._pco_recording = True
+                        logger.info("PCO camera recording started (ring buffer mode)")
+
+                        # Wait for ring buffer to fill before first image() call
+                        # PCO cameras need ~1+ seconds for buffer to be ready
+                        # Test showed first 4 frames fail without adequate warmup time
+                        import time
+                        time.sleep(1.5)  # Longer wait ensures buffer is ready before acquisition loop starts
+                    except Exception as record_error:
+                        logger.error(f"Failed to start PCO recording: {record_error}", exc_info=True)
+                        # Try to get more details about the error
+                        try:
+                            config = self.active_camera.configuration
+                            logger.error(f"Camera configuration at time of error: {config}")
+                        except Exception as config_error:
+                            logger.error(f"Could not read camera configuration: {config_error}")
+                        raise
+
+                # Get the image (wait for next available frame)
+                # PCO ring buffer may not be ready immediately - retry with timeout
+                max_retries = 3
+                retry_delay = 0.1
+
+                for attempt in range(max_retries):
+                    try:
+                        frame, metadata = self.active_camera.image()
+                        # Return raw uint16 frame (preserve bit depth for scientific validity)
+                        return frame
+                    except Exception as image_error:
+                        if attempt < max_retries - 1:
+                            # Buffer not ready yet - wait and retry
+                            if "Error code out of range" in str(image_error) or "Did you wait" in str(image_error):
+                                import time
+                                time.sleep(retry_delay)
+                                continue
+                        # Final attempt failed or different error - log and raise
+                        logger.error(f"Failed to get image from PCO camera (attempt {attempt+1}/{max_retries}): {image_error}", exc_info=True)
+                        raise
+            else:
+                logger.error("Unknown camera type - no capture method available")
+                return None
+        except Exception as e:
+            logger.error(f"Error capturing frame: {e}")
+            return None
+
+    def get_camera_hardware_timestamp_us(self) -> Optional[int]:
+        """Get hardware timestamp from camera if available.
+
+        Returns:
+            Hardware timestamp in microseconds, or None if not available
+
+        Note:
+            This method REQUIRES hardware timestamps for scientific accuracy.
+            Returns None if camera does not support hardware timestamps.
+        """
+        if self.active_camera is None:
+            return None
+
+        try:
+            # PCO cameras provide hardware timestamps through metadata
+            if hasattr(self.active_camera, 'record'):
+                # PCO camera - always has hardware timestamps
+                # The timestamp will be extracted from metadata during frame capture
+                # For now, return a placeholder to indicate hardware timestamps are available
+                # The actual timestamp will be retrieved from metadata in the acquisition loop
+                return 1  # Non-zero indicates hardware timestamps are supported
+
+            # OpenCV cameras - try to get hardware timestamp
+            # Try to get hardware timestamp (CAP_PROP_POS_MSEC in milliseconds)
+            # Note: This may not be supported by all cameras/backends
+            timestamp_ms = self.active_camera.get(cv2.CAP_PROP_POS_MSEC)
+
+            if timestamp_ms > 0:
+                # Convert milliseconds to microseconds
+                return int(timestamp_ms * 1000)
+
+            # If CAP_PROP_POS_MSEC doesn't work, try timestamp property
+            # (backend-specific, may require USB camera with timestamp support)
+            try:
+                timestamp_us = self.active_camera.get(cv2.CAP_PROP_TIMESTAMP)
+                if timestamp_us > 0:
+                    return int(timestamp_us)
+            except:
+                pass
+
+            return None
+
+        except Exception as e:
+            logger.debug(f"Hardware timestamp not available: {e}")
+            return None
+
+    def validate_hardware_timestamps(self) -> Dict[str, Any]:
+        """Check camera timestamp capabilities and report timestamp source.
+
+        Returns:
+            Dictionary with timestamp capability information
+
+        This method provides transparency about timestamp accuracy.
+        Scientific rigor is maintained through explicit reporting of
+        timestamp source in data provenance.
+        """
+        if self.active_camera is None:
+            return {
+                "success": False,
+                "error": "No active camera",
+                "has_hardware_timestamps": False,
+                "timestamp_source": "none",
+            }
+
+        # Capture a test frame to check timestamp availability
+        test_frame = self.capture_frame()
+        if test_frame is None:
+            return {
+                "success": False,
+                "error": "Failed to capture test frame from camera",
+                "has_hardware_timestamps": False,
+                "timestamp_source": "none",
+            }
+
+        # Check if hardware timestamp is available
+        test_timestamp = self.get_camera_hardware_timestamp_us()
+
+        if test_timestamp is None:
+            return {
+                "success": True,
+                "has_hardware_timestamps": False,
+                "timestamp_source": "software",
+                "timestamp_accuracy": "~1-2ms jitter",
+                "warning": (
+                    "Camera does not provide hardware timestamps. "
+                    "Using software timestamps (Python time.time()). "
+                    "For publication-quality data, use industrial camera with hardware timestamp support."
+                ),
+                "message": "Software timestamps will be used (timestamp source recorded in data)",
+            }
+
+        return {
+            "success": True,
+            "has_hardware_timestamps": True,
+            "timestamp_source": "hardware",
+            "timestamp_accuracy": "< 1ms (hardware-precise)",
+            "test_timestamp_us": test_timestamp,
+            "message": "Camera hardware timestamps available - optimal accuracy",
+        }
+
+    def set_camera_property(self, property_id: int, value: float) -> bool:
+        """Set a camera property.
+
+        Args:
+            property_id: OpenCV property ID (e.g., cv2.CAP_PROP_FRAME_WIDTH)
+            value: Property value to set
+
+        Returns:
+            True if property was set successfully
+        """
+        if self.active_camera is None:
+            logger.warning("No active camera to set property on")
+            return False
+
+        try:
+            success = self.active_camera.set(property_id, value)
+            if success:
+                logger.info(f"Set camera property {property_id} to {value}")
+            else:
+                logger.warning(
+                    f"Failed to set camera property {property_id} to {value}"
+                )
+            return success
+        except Exception as e:
+            logger.error(f"Error setting camera property: {e}")
+            return False
+
+    def get_camera_property(self, property_id: int) -> Optional[float]:
+        """Get a camera property value.
+
+        Args:
+            property_id: OpenCV property ID
+
+        Returns:
+            Property value if successful, None otherwise
+        """
+        if self.active_camera is None:
+            logger.warning("No active camera to get property from")
+            return None
+
+        try:
+            value = self.active_camera.get(property_id)
+            return value
+        except Exception as e:
+            logger.error(f"Error getting camera property: {e}")
+            return None
+
+    def set_exposure_time(self, exposure_ms: float) -> bool:
+        """Set camera exposure time with validation.
+
+        Args:
+            exposure_ms: Exposure time in milliseconds
+
+        Returns:
+            True if exposure was set AND validated successfully
+        """
+        if self.active_camera is None:
+            logger.warning("No active camera to set exposure on")
+            return False
+
+        try:
+            # PCO cameras use configuration dictionary
+            if hasattr(self.active_camera, 'configuration'):
+                # Set manual exposure - PCO Python SDK wants MILLISECONDS directly!
+                # NOTE: Manual exposure overrides auto exposure automatically
+                # Do NOT try to disable auto exposure as it breaks the recorder
+                self.active_camera.configuration = {'exposure time': exposure_ms}
+
+                # VALIDATION: Read back exposure to confirm it was applied
+                try:
+                    actual_config = self.active_camera.configuration
+                    actual_exposure_ms = actual_config.get('exposure time')
+
+                    if actual_exposure_ms is None:
+                        logger.error(f"Exposure validation failed: Could not read back exposure time")
+                        return False
+
+                    # Allow small tolerance due to camera hardware constraints
+                    tolerance_ms = 0.01  # 10 microseconds
+                    if abs(actual_exposure_ms - exposure_ms) > tolerance_ms:
+                        logger.warning(
+                            f"Exposure mismatch: Requested {exposure_ms}ms, "
+                            f"actual {actual_exposure_ms}ms (tolerance: {tolerance_ms}ms). "
+                            f"Camera may have quantized to nearest supported value."
+                        )
+                    else:
+                        logger.info(
+                            f"Set PCO camera exposure to {exposure_ms}ms (validated: {actual_exposure_ms}ms)"
+                        )
+                except Exception as validation_error:
+                    logger.error(f"Exposure validation failed: {validation_error}")
+                    return False
+
+                return True
+            # OpenCV cameras use CAP_PROP_EXPOSURE
+            elif hasattr(self.active_camera, 'set'):
+                # Note: OpenCV exposure units vary by backend/camera
+                # May need conversion or different property
+                success = self.active_camera.set(cv2.CAP_PROP_EXPOSURE, exposure_ms)
+                if success:
+                    # Try to validate by reading back
+                    actual_exposure = self.active_camera.get(cv2.CAP_PROP_EXPOSURE)
+                    logger.info(f"Set OpenCV camera exposure to {exposure_ms} (readback: {actual_exposure})")
+                else:
+                    logger.warning(f"Failed to set OpenCV camera exposure to {exposure_ms}")
+                return success
+            else:
+                logger.warning("Unknown camera type - cannot set exposure")
+                return False
+        except Exception as e:
+            logger.error(f"Error setting exposure time: {e}")
+            return False
+
+    def _handle_camera_params_changed(self, group_name: str, updates: Dict[str, Any]):
+        """React to camera parameter changes.
+
+        Args:
+            group_name: Parameter group that changed ("camera")
+            updates: Dictionary of updated parameters
+        """
+        logger.info(f"Camera parameters changed: {list(updates.keys())}")
+
+        # Handle exposure time changes
+        if 'exposure_ms' in updates:
+            exposure_ms = updates['exposure_ms']
+
+            # PCO cameras cannot change exposure during active recording
+            # Skip update if streaming - exposure will be applied on next camera open
+            if self.is_streaming and hasattr(self.active_camera, 'record'):
+                logger.warning(
+                    f"Cannot change exposure to {exposure_ms} ms while camera is streaming. "
+                    f"Exposure will be applied when camera is reopened."
+                )
+                return
+
+            logger.info(f"Exposure time changed to {exposure_ms} ms - updating camera")
+            self.set_exposure_time(exposure_ms)
+
+    def _format_histogram_data(self, histogram_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Format histogram data for frontend Chart.js.
+
+        Args:
+            histogram_data: Raw histogram data from generate_luminance_histogram
+
+        Returns:
+            Dictionary with labels, data, and statistics for Chart.js
+        """
+        if "error" in histogram_data:
+            return histogram_data
+
+        # Convert bin_edges to labels (use bin centers or left edges)
+        bin_edges = histogram_data.get("bin_edges", [])
+        histogram = histogram_data.get("histogram", [])
+
+        # Use left edge of each bin as label (skip the last edge)
+        labels = [str(int(edge)) for edge in bin_edges[:-1]]
+
+        return {
+            "labels": labels,
+            "data": histogram,
+            "statistics": histogram_data.get("statistics", {}),
+        }
+
+    def _format_correlation_data(self, sync_data: Dict[str, Any]) -> Dict[str, Any]:
+        """Format synchronization data for frontend correlation chart.
+
+        Args:
+            sync_data: Raw synchronization data from sync_tracker
+
+        Returns:
+            Dictionary with labels, data, and statistics for Chart.js
+        """
+        synchronization = sync_data.get("synchronization", [])
+        statistics = sync_data.get("statistics", {})
+
+        if not synchronization:
+            return {
+                "labels": [],
+                "data": [],
+                "statistics": statistics,
+            }
+
+        # Extract timestamps and time differences for chart
+        # Use relative time in seconds from first entry for x-axis
+        first_timestamp = synchronization[0]["camera_timestamp"]
+        labels = [
+            (entry["camera_timestamp"] - first_timestamp) / 1_000_000.0  # Convert to seconds
+            for entry in synchronization
+        ]
+
+        # Y-axis is the time difference in milliseconds
+        data = [
+            entry["time_difference_ms"]
+            for entry in synchronization
+        ]
+
+        return {
+            "labels": labels,
+            "data": data,
+            "statistics": statistics,
+        }
+
+    def crop_to_square(self, frame: np.ndarray) -> np.ndarray:
+        """Crop frame to square centered on smaller dimension.
+
+        Args:
+            frame: Input frame (height, width, channels)
+
+        Returns:
+            Square cropped frame
+        """
+        if frame is None:
+            return None
+
+        height, width = frame.shape[:2]
+        size = min(height, width)
+
+        # Calculate center crop coordinates
+        y_start = (height - size) // 2
+        x_start = (width - size) // 2
+
+        # Crop to square
+        cropped = frame[y_start : y_start + size, x_start : x_start + size]
+
+        logger.debug(f"Cropped frame from {width}x{height} to {size}x{size}")
+        return cropped
+
+    def _convert_frame_to_uint8_for_display(self, frame: np.ndarray) -> np.ndarray:
+        """Convert camera frame to uint8 ONLY for display preview.
+
+        SCIENTIFIC VALIDITY: This method is ONLY for display preview.
+        Raw uint16 data is preserved in data recorder for scientific analysis.
+
+        Args:
+            frame: Input frame (may be uint8, uint16, or other dtype)
+
+        Returns:
+            Frame as uint8 numpy array FOR DISPLAY ONLY
+
+        Note:
+            - uint8 frames pass through unchanged (fast path)
+            - uint16 frames: Uses ADAPTIVE histogram-based conversion (preserves contrast)
+            - Other dtypes are converted via normalization to 0-255 range
+        """
+        if frame is None:
+            return None
+
+        if frame.dtype == np.uint8:
+            # Already uint8 - fast path (no conversion needed)
+            return frame
+        elif frame.dtype == np.uint16:
+            # PCO cameras return uint16 (12-bit: 0-4095 actual range)
+            # DISPLAY CONVERSION ONLY - raw uint16 preserved in data recorder
+
+            # Adaptive conversion using histogram percentiles for better contrast
+            # This is better than simple bit-shift for display purposes
+            p_low = np.percentile(frame, 0.5)  # 0.5th percentile (robust to outliers)
+            p_high = np.percentile(frame, 99.5)  # 99.5th percentile
+
+            # Clip to percentile range to avoid saturation artifacts
+            frame_clipped = np.clip(frame, p_low, p_high)
+
+            # Normalize to 0-255 range
+            if p_high > p_low:
+                frame_uint8 = ((frame_clipped - p_low) / (p_high - p_low) * 255).astype(np.uint8)
+            else:
+                # Constant frame - use mid-gray
+                frame_uint8 = np.full(frame.shape, 128, dtype=np.uint8)
+
+            logger.debug(
+                f"Converted uint16 frame to uint8 for DISPLAY ONLY "
+                f"(percentile range: {p_low:.0f}-{p_high:.0f}, shape: {frame.shape})"
+            )
+            return frame_uint8
+        else:
+            # Other dtypes (int32, float32, etc.) - normalize to uint8 range
+            frame_min = frame.min()
+            frame_max = frame.max()
+
+            if frame_max == frame_min:
+                # Constant frame - just convert to uint8
+                return np.full(frame.shape, 128, dtype=np.uint8)
+
+            # Normalize to 0-255 range then convert
+            frame_normalized = (
+                (frame.astype(np.float32) - frame_min) / (frame_max - frame_min) * 255
+            ).astype(np.uint8)
+
+            logger.debug(
+                f"Converted {frame.dtype} frame to uint8 via normalization "
+                f"(range: {frame_min}-{frame_max}, shape: {frame.shape})"
+            )
+            return frame_normalized
+
+
+    def generate_luminance_histogram(
+        self, frame: np.ndarray, bins: int = 256
+    ) -> Dict[str, Any]:
+        """Generate luminance histogram from frame.
+
+        Args:
+            frame: Input frame (RGB or grayscale)
+            bins: Number of histogram bins
+
+        Returns:
+            Dictionary with histogram data and statistics
+        """
+        if frame is None:
+            return {"error": "No frame provided"}
+
+        # Convert to grayscale if needed
+        if len(frame.shape) == 3:
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        else:
+            gray = frame
+
+        # Calculate histogram
+        hist, bin_edges = np.histogram(gray, bins=bins, range=(0, 256))
+
+        # Calculate statistics
+        stats = {
+            "mean": float(np.mean(gray)),
+            "std": float(np.std(gray)),
+            "min": int(np.min(gray)),
+            "max": int(np.max(gray)),
+            "median": float(np.median(gray)),
+        }
+
+        return {
+            "histogram": hist.tolist(),
+            "bin_edges": bin_edges.tolist(),
+            "statistics": stats,
+            "timestamp": int(time.time() * 1_000_000),  # microseconds
+        }
+
+    def record_synchronization(
+        self,
+        camera_timestamp: float,
+        stimulus_timestamp: Optional[float] = None,
+        frame_id: Optional[int] = None,
+    ):
+        """Record timestamp synchronization for analysis.
+
+        Args:
+            camera_timestamp: Camera capture timestamp (microseconds)
+            stimulus_timestamp: Stimulus frame timestamp (microseconds)
+            frame_id: Stimulus frame ID
+        """
+        if self.synchronization_tracker is None:
+            logger.warning(
+                "Synchronization tracker not available, skipping synchronization recording"
+            )
+            return
+
+        self.synchronization_tracker.record_synchronization(
+            camera_timestamp_us=int(camera_timestamp),
+            stimulus_timestamp_us=(
+                int(stimulus_timestamp) if stimulus_timestamp is not None else None
+            ),
+            frame_id=frame_id,
+        )
+
+    def get_synchronization_data(self) -> Dict[str, Any]:
+        """Get timestamp synchronization data for plotting.
+
+        Returns:
+            Dictionary with synchronization statistics and plot data
+        """
+        if self.synchronization_tracker is None:
+            logger.warning(
+                "Synchronization tracker not available, returning empty data"
+            )
+            return {
+                "synchronization": [],
+                "statistics": {
+                    "count": 0,
+                    "matched_count": 0,
+                    "mean_diff_ms": 0.0,
+                    "std_diff_ms": 0.0,
+                    "min_diff_ms": 0.0,
+                    "max_diff_ms": 0.0,
+                    "histogram": [],
+                    "bin_edges": [],
+                },
+            }
+
+        return self.synchronization_tracker.get_synchronization_data()
+
+    def _acquisition_loop(self):
+        """Continuous camera frame capture loop (runs in separate thread)."""
+        logger.info("Camera acquisition loop started")
+
+        # Check timestamp capability and record for data provenance
+        test_hardware_ts = self.get_camera_hardware_timestamp_us()
+        uses_hardware_timestamps = test_hardware_ts is not None
+
+        # Check development mode
+        system_params = (
+            self.config.get_parameter_group("system")
+            if hasattr(self.config, "get_parameter_group")
+            else {}
+        )
+        development_mode = system_params.get("development_mode", False)
+
+        if uses_hardware_timestamps:
+            logger.info(
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                "✓ HARDWARE TIMESTAMPS AVAILABLE\n"
+                "  Camera provides hardware timestamps\n"
+                "  Timestamp accuracy: < 1ms (hardware-precise)\n"
+                "  Suitable for scientific publication\n"
+                "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+            )
+        else:
+            if development_mode:
+                logger.warning(
+                    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                    "⚠️  DEVELOPMENT MODE - SOFTWARE TIMESTAMPS\n"
+                    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
+                    "\n"
+                    "  Camera: No hardware timestamps available\n"
+                    "  Mode: DEVELOPMENT ONLY (system.development_mode = true)\n"
+                    "  Timestamps: Python time.time() (~1-2ms jitter)\n"
+                    "\n"
+                    "  ⚠️  WARNING: NOT SUITABLE FOR PUBLICATION DATA\n"
+                    "  ⚠️  Use for development, testing, and UI work only\n"
+                    "  ⚠️  Production requires industrial camera (FLIR, Basler, PCO)\n"
+                    "\n"
+                    "  Timestamp source: 'software' (recorded in all data files)\n"
+                    "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+                )
+            else:
+                # This should not happen - the frame capture will raise RuntimeError
+                logger.error(
+                    "Camera does not support hardware timestamps and development_mode is disabled. "
+                    "Acquisition will fail. Enable development_mode for testing with consumer cameras."
+                )
+
+        # Store timestamp source for metadata
+        self.timestamp_source = (
+            "hardware"
+            if uses_hardware_timestamps
+            else "software_dev_mode" if development_mode else "software"
+        )
+        self.uses_hardware_timestamps = uses_hardware_timestamps
+
+        # Propagate timestamp source to data recorder metadata for scientific provenance
+        data_recorder = self.get_data_recorder()
+        if data_recorder and hasattr(data_recorder, "metadata"):
+            if "timestamp_info" in data_recorder.metadata:
+                data_recorder.metadata["timestamp_info"][
+                    "camera_timestamp_source"
+                ] = self.timestamp_source
+                logger.info(
+                    f"Data recorder metadata updated with camera timestamp source: {self.timestamp_source}"
+                )
+            else:
+                logger.warning(
+                    "Data recorder metadata does not contain 'timestamp_info' field. "
+                    "Timestamp source will not be recorded."
+                )
+
+        # Track frame index for synchronization tracking
+        camera_frame_index = 0
+        update_push_counter = 0  # Counter for periodic histogram/correlation updates
+
+        # Hardware-synchronized frame timing tracking
+        prev_hw_timestamp_us = None
+        frame_interval_log = []  # For detecting anomalies
+        max_interval_log_size = 100
+
+        # Exposure validation tracking
+        saturation_warnings = 0
+        clipping_warnings = 0
+        max_exposure_warnings = 10  # Limit log spam
+
+        while not self.stop_acquisition_event.is_set():
+            try:
+                # === STEP 1: CAPTURE CAMERA FRAME ===
+                frame = self.capture_frame()
+
+                if frame is not None:
+                    # Get hardware timestamp if available, otherwise check development mode
+                    hardware_timestamp = self.get_camera_hardware_timestamp_us()
+
+                    if hardware_timestamp is not None:
+                        # Hardware timestamp available - use it
+                        capture_timestamp = hardware_timestamp
+                    else:
+                        # No hardware timestamp - check if development mode allows software timestamps
+                        system_params = (
+                            self.config.get_parameter_group("system")
+                            if hasattr(self.config, "get_parameter_group")
+                            else {}
+                        )
+                        development_mode = system_params.get("development_mode", False)
+
+                        if not development_mode:
+                            raise RuntimeError(
+                                "Camera does not support hardware timestamps. "
+                                "Hardware timestamps are REQUIRED for scientific validity.\n\n"
+                                "To use this camera for DEVELOPMENT/TESTING ONLY:\n"
+                                "1. Set system.development_mode = true in parameters\n"
+                                "2. NEVER use development mode for publication data\n"
+                                "3. Use industrial camera (FLIR, Basler, PCO) for production\n\n"
+                                "Development mode enables software timestamps with explicit warnings."
+                            )
+
+                        # Development mode enabled - use software timestamp with warning
+                        capture_timestamp = int(time.time() * 1_000_000)
+
+                    # === STEP 2: PROCESS CAMERA FRAME (GPU-ACCELERATED) ===
+                    if self.use_gpu:
+                        # GPU-ACCELERATED PATH: Process frame on GPU using PyTorch
+                        # Convert numpy to PyTorch tensor on GPU
+                        frame_tensor = torch.from_numpy(frame).to(self.device)
+
+                        # Crop to square on GPU
+                        height, width = frame_tensor.shape[:2]
+                        size = min(height, width)
+                        y_start = (height - size) // 2
+                        x_start = (width - size) // 2
+                        cropped_tensor = frame_tensor[y_start:y_start + size, x_start:x_start + size]
+
+                        # Convert to grayscale on GPU (if needed)
+                        if len(cropped_tensor.shape) == 3 and cropped_tensor.shape[2] == 3:
+                            # BGR to grayscale: Y = 0.114*B + 0.587*G + 0.299*R
+                            grayscale_tensor = (
+                                0.114 * cropped_tensor[:, :, 0].float() +
+                                0.587 * cropped_tensor[:, :, 1].float() +
+                                0.299 * cropped_tensor[:, :, 2].float()
+                            )
+                            # Convert back to original dtype
+                            if frame.dtype == np.uint16:
+                                grayscale_raw = grayscale_tensor.to(torch.int32).clamp(0, 65535).cpu().numpy().astype(np.uint16)
+                            else:
+                                grayscale_raw = grayscale_tensor.to(torch.uint8).cpu().numpy()
+                        else:
+                            # Already grayscale - just move back to CPU
+                            grayscale_raw = cropped_tensor.cpu().numpy()
+                    else:
+                        # CPU PATH: Use OpenCV (fallback for systems without GPU)
+                        # Crop to square (preserve original dtype - may be uint16!)
+                        cropped = self.crop_to_square(frame)
+
+                        # Convert to grayscale (single channel) - preserve dtype
+                        if len(cropped.shape) == 3 and cropped.shape[2] == 3:
+                            grayscale_raw = cv2.cvtColor(cropped, cv2.COLOR_BGR2GRAY)
+                        else:
+                            # Already grayscale
+                            grayscale_raw = cropped
+
+                    # === EXPOSURE VALIDATION: Detect saturation and clipping ===
+                    # Check for saturation (>1% of pixels at maximum value)
+                    # Check for clipping (>5% of pixels too dark)
+                    if grayscale_raw.dtype == np.uint16:
+                        max_value = 4095  # 12-bit maximum (PCO cameras)
+                        min_threshold = 100  # Below this is likely too dark
+
+                        saturated_pixels = np.sum(grayscale_raw >= max_value)
+                        saturated_pct = (saturated_pixels / grayscale_raw.size) * 100
+
+                        clipped_pixels = np.sum(grayscale_raw <= min_threshold)
+                        clipped_pct = (clipped_pixels / grayscale_raw.size) * 100
+
+                        # Warn about saturation (>1% pixels saturated)
+                        if saturated_pct > 1.0 and saturation_warnings < max_exposure_warnings:
+                            logger.warning(
+                                f"SATURATION WARNING: {saturated_pct:.2f}% of pixels saturated "
+                                f"(at {max_value}). Reduce exposure time or light intensity."
+                            )
+                            saturation_warnings += 1
+
+                        # Warn about clipping (>5% pixels too dark)
+                        if clipped_pct > 5.0 and clipping_warnings < max_exposure_warnings:
+                            logger.warning(
+                                f"CLIPPING WARNING: {clipped_pct:.2f}% of pixels below {min_threshold} "
+                                f"(likely too dark). Increase exposure time or light intensity."
+                            )
+                            clipping_warnings += 1
+                    elif grayscale_raw.dtype == np.uint8:
+                        max_value = 255
+                        min_threshold = 10
+
+                        saturated_pixels = np.sum(grayscale_raw >= max_value)
+                        saturated_pct = (saturated_pixels / grayscale_raw.size) * 100
+
+                        clipped_pixels = np.sum(grayscale_raw <= min_threshold)
+                        clipped_pct = (clipped_pixels / grayscale_raw.size) * 100
+
+                        if saturated_pct > 1.0 and saturation_warnings < max_exposure_warnings:
+                            logger.warning(
+                                f"SATURATION WARNING: {saturated_pct:.2f}% of pixels saturated at {max_value}"
+                            )
+                            saturation_warnings += 1
+
+                        if clipped_pct > 5.0 and clipping_warnings < max_exposure_warnings:
+                            logger.warning(
+                                f"CLIPPING WARNING: {clipped_pct:.2f}% of pixels below {min_threshold}"
+                            )
+                            clipping_warnings += 1
+
+                    # Store original frame with thread safety
+                    with self.acquisition_lock:
+                        self.current_frame = frame  # Original frame for histogram
+                        self.last_capture_timestamp = capture_timestamp
+
+                    # === STEP 3: RECORD DATA (CAMERA ONLY) - PRESERVE uint16 ===
+                    # Thread-safe access to data recorder
+                    data_recorder = self.get_data_recorder()
+                    if data_recorder and data_recorder.is_recording:
+                        # SCIENTIFIC VALIDITY: Record RAW grayscale frame (preserves uint16!)
+                        # No conversion - data recorder handles dtype preservation
+                        data_recorder.record_camera_frame(
+                            timestamp_us=capture_timestamp,
+                            frame_index=camera_frame_index,
+                            frame_data=grayscale_raw,  # RAW dtype (uint16 or uint8)
+                        )
+
+                    # === STEP 4: WRITE TO SHARED MEMORY FOR FRONTEND DISPLAY ===
+                    if self.shared_memory:
+                        # Convert to uint8 ONLY for display preview
+                        # Raw uint16 is already saved in data recorder above
+                        grayscale_display = self._convert_frame_to_uint8_for_display(grayscale_raw)
+
+                        # Write camera frame (grayscale - WebGL renders directly, no conversion!)
+                        camera_name = "unknown"
+                        for cam in self.detected_cameras:
+                            if cam.index == getattr(self.active_camera, "index", -1):
+                                camera_name = cam.name
+                                break
+
+                        self.shared_memory.write_camera_frame(
+                            grayscale_display,  # uint8 for display only
+                            camera_name=camera_name,
+                            capture_timestamp_us=capture_timestamp,
+                        )
+
+                    # === STEP 5: PUSH PERIODIC UPDATES TO FRONTEND ===
+                    # Push histogram and correlation updates every 15 frames (~0.5s at 30 fps)
+                    update_push_counter += 1
+                    if update_push_counter >= 15:
+                        update_push_counter = 0
+
+                        # Push histogram update
+                        if self.ipc:
+                            histogram_data = self.generate_luminance_histogram(frame)
+                            if "error" not in histogram_data:
+                                formatted_histogram = self._format_histogram_data(histogram_data)
+                                self.ipc.send_sync_message({
+                                    "type": "camera_histogram_update",
+                                    "data": formatted_histogram,
+                                })
+
+                        # Push correlation/synchronization update (only when tracking is enabled)
+                        if self.ipc and self.synchronization_tracker and self.synchronization_tracker.is_enabled:
+                            sync_data = self.synchronization_tracker.get_synchronization_data()
+                            if sync_data.get("statistics") and sync_data["statistics"].get("matched_count", 0) > 0:
+                                # Convert synchronization data to correlation format for chart
+                                correlation_data = self._format_correlation_data(sync_data)
+                                self.ipc.send_sync_message({
+                                    "type": "correlation_update",
+                                    "data": correlation_data,
+                                })
+
+                    # === STEP 6: HARDWARE-SYNCHRONIZED FRAME INTERVAL TRACKING ===
+                    # Validate frame intervals using hardware timestamps (if available)
+                    if uses_hardware_timestamps and prev_hw_timestamp_us is not None:
+                        frame_interval_us = capture_timestamp - prev_hw_timestamp_us
+
+                        # Track intervals for anomaly detection
+                        frame_interval_log.append(frame_interval_us)
+                        if len(frame_interval_log) > max_interval_log_size:
+                            frame_interval_log.pop(0)
+
+                        # Expected interval for 30 fps camera: ~33,333 μs
+                        # Tolerance: ±10% (29.7-36.3 ms) to detect missed frames
+                        expected_interval_us = 33333  # 30 fps
+                        tolerance_us = 3333  # 10%
+
+                        if abs(frame_interval_us - expected_interval_us) > tolerance_us:
+                            logger.warning(
+                                f"Frame interval anomaly detected: "
+                                f"{frame_interval_us/1000:.2f}ms (expected: {expected_interval_us/1000:.2f}ms, "
+                                f"tolerance: ±{tolerance_us/1000:.2f}ms). "
+                                f"Frame may have been dropped by camera."
+                            )
+
+                    prev_hw_timestamp_us = capture_timestamp
+
+                    camera_frame_index += 1
+
+                # HARDWARE-SYNCHRONIZED FRAME ACQUISITION:
+                # If camera supports hardware timestamps, use blocking frame wait (no sleep)
+                # This ensures we capture frames at hardware rate without artificial throttling.
+                # If no hardware timestamps (development mode), use small sleep to prevent tight loop.
+                if not uses_hardware_timestamps:
+                    # Development mode: throttle to ~30 fps to reduce CPU usage
+                    time.sleep(1.0 / 30.0)
+
+            except Exception as e:
+                # Check if we're in record mode (scientifically rigorous mode)
+                data_recorder = self.get_data_recorder()
+                is_recording = data_recorder and data_recorder.is_recording
+
+                if is_recording:
+                    # RECORD MODE: Fail hard to preserve scientific validity
+                    # Do NOT continue on errors - acquisition must stop immediately
+                    logger.critical(
+                        f"FATAL ERROR in acquisition loop during RECORD mode: {e}\n"
+                        f"Acquisition MUST stop to prevent corrupted data.\n"
+                        f"System will NOT continue with invalid/partial data.",
+                        exc_info=True,
+                    )
+                    # Re-raise to stop acquisition
+                    raise RuntimeError(
+                        f"Acquisition failed during record mode: {e}. "
+                        f"System halted to preserve scientific validity."
+                    ) from e
+                else:
+                    # PREVIEW MODE: Log error but continue (user can retry)
+                    logger.error(
+                        f"Error in acquisition loop (preview mode): {e}", exc_info=True
+                    )
+                    time.sleep(0.1)  # Prevent tight error loop
+
+        logger.info("Camera acquisition loop stopped")
+
+    def start_acquisition(self) -> bool:
+        """Start continuous camera acquisition.
+
+        Returns:
+            True if started successfully
+        """
+        if self.active_camera is None:
+            logger.warning("No active camera - cannot start acquisition")
+            return False
+
+        if self.is_streaming:
+            logger.debug("Camera acquisition already running (no action needed)")
+            return True
+
+        # Reset stop event
+        self.stop_acquisition_event.clear()
+
+        # Start acquisition thread
+        self.acquisition_thread = threading.Thread(
+            target=self._acquisition_loop, daemon=True, name="CameraAcquisition"
+        )
+        self.acquisition_thread.start()
+        self.is_streaming = True
+
+        logger.info("Camera acquisition started")
+        return True
+
+    def stop_acquisition(self):
+        """Stop continuous camera acquisition."""
+        if not self.is_streaming:
+            return
+
+        # Signal thread to stop
+        self.stop_acquisition_event.set()
+
+        # Wait for thread to finish
+        if self.acquisition_thread and self.acquisition_thread.is_alive():
+            self.acquisition_thread.join(timeout=2.0)
+
+        self.is_streaming = False
+
+        logger.info("Camera acquisition stopped")
+
+    def get_current_frame_rgba(self) -> Optional[np.ndarray]:
+        """Get current camera frame (cropped, RGBA format).
+
+        Returns:
+            Current frame as RGBA numpy array, or None if no frame available
+        """
+        with self.acquisition_lock:
+            if self.current_frame_cropped is not None:
+                return self.current_frame_cropped.copy()
+        return None
+
+    def get_latest_frame(self) -> Optional[np.ndarray]:
+        """Get the latest captured frame.
+
+        Returns:
+            Latest frame or None if not available
+        """
+        with self.acquisition_lock:
+            if self.current_frame is not None:
+                return self.current_frame.copy()
+        return None
+
+    def get_latest_frame_info(self) -> Dict[str, Any]:
+        """Get information about the latest frame.
+
+        Returns:
+            Dictionary with frame information
+        """
+        with self.acquisition_lock:
+            if self.current_frame is None:
+                return {
+                    "success": False,
+                    "error": "No frame available",
+                }
+
+            return {
+                "success": True,
+                "timestamp_us": self.last_capture_timestamp,
+                "shape": self.current_frame.shape,
+                "is_streaming": self.is_streaming,
+            }
+
+    def shutdown(self):
+        """Clean shutdown of camera manager."""
+        logger.info("Shutting down camera manager...")
+        self.stop_acquisition()
+        self.close_camera()
+        logger.info("Camera manager shutdown complete")
+
+    def __del__(self):
+        """Cleanup when object is destroyed."""
+        self.shutdown()

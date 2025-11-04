@@ -90,9 +90,9 @@ const MainViewport: React.FC<MainViewportProps> = ({
     }
   }, [systemStateStr, showStartupPause])
 
-  const renderCameraView = () => (
+  const renderCameraView = (isActive: boolean) => (
     <AcquisitionViewport
-      className="flex-1"
+      className="w-full h-full"
       cameraParams={cameraParams}
       stimulusParams={stimulusParams}
       monitorParams={monitorParams}
@@ -102,12 +102,13 @@ const MainViewport: React.FC<MainViewportProps> = ({
       sharedDirection={sharedDirection}
       sharedFrameIndex={sharedFrameIndex}
       sharedShowBarMask={sharedShowBarMask}
+      isActive={isActive}
     />
   )
 
-  const renderStimulusGeneration = () => (
+  const renderStimulusGeneration = (isActive: boolean) => (
     <StimulusGenerationViewport
-      className="flex-1"
+      className="w-full h-full"
       stimulusParams={stimulusParams}
       monitorParams={monitorParams}
       acquisitionParams={acquisitionParams}
@@ -119,12 +120,13 @@ const MainViewport: React.FC<MainViewportProps> = ({
       onDirectionChange={setSharedDirection}
       onFrameIndexChange={setSharedFrameIndex}
       onShowBarMaskChange={setSharedShowBarMask}
+      isActive={isActive}
     />
   )
 
-  const renderAnalysisView = () => (
+  const renderAnalysisView = (isActive: boolean) => (
     <AnalysisViewport
-      className="flex-1"
+      className="w-full h-full"
       systemState={systemContext}
       sendCommand={sendCommand}
       lastMessage={lastSyncMessage}
@@ -143,7 +145,7 @@ const MainViewport: React.FC<MainViewportProps> = ({
       />
 
       {/* Tab Content */}
-      <div className="flex-1 p-4">
+      <div className="flex-1 p-4 relative">
         {!isReady || showStartupPause ? (
           <StartupViewport
             className="flex-1"
@@ -156,9 +158,35 @@ const MainViewport: React.FC<MainViewportProps> = ({
           />
         ) : (
           <>
-            {activeTab === 'camera' && renderCameraView()}
-            {activeTab === 'stimulus' && renderStimulusGeneration()}
-            {activeTab === 'analysis' && renderAnalysisView()}
+            {/* Render all viewports at once - use absolute positioning to overlay them */}
+            {/* Only the active viewport is visible and subscribes to frame data */}
+            <div
+              className="absolute inset-0"
+              style={{
+                visibility: activeTab === 'camera' ? 'visible' : 'hidden',
+                zIndex: activeTab === 'camera' ? 1 : 0
+              }}
+            >
+              {renderCameraView(activeTab === 'camera')}
+            </div>
+            <div
+              className="absolute inset-0"
+              style={{
+                visibility: activeTab === 'stimulus' ? 'visible' : 'hidden',
+                zIndex: activeTab === 'stimulus' ? 1 : 0
+              }}
+            >
+              {renderStimulusGeneration(activeTab === 'stimulus')}
+            </div>
+            <div
+              className="absolute inset-0"
+              style={{
+                visibility: activeTab === 'analysis' ? 'visible' : 'hidden',
+                zIndex: activeTab === 'analysis' ? 1 : 0
+              }}
+            >
+              {renderAnalysisView(activeTab === 'analysis')}
+            </div>
           </>
         )}
       </div>

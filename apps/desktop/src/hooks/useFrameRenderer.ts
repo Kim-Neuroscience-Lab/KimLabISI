@@ -13,30 +13,34 @@ interface FrameData {
 }
 
 /**
- * Hook for rendering raw binary frame data to a canvas element
- * Provides high-performance direct rendering for stimulus frames
- *
- * HARDWARE VSYNC:
- * - Uses requestAnimationFrame() which is automatically synchronized to the
- *   display's hardware VSync by the browser/Electron
- * - Actual display happens at exact monitor refresh intervals (~50μs precision)
- * - Backend publishes frames at approximate FPS (time.sleep ~0.5-2ms jitter)
- * - Frontend's hardware VSync ensures display timing is precise regardless of
- *   backend publication timing jitter
+ * DEPRECATED: Canvas 2D frame renderer
+ * 
+ * This hook has been deprecated in favor of useWebGLFrameRenderer for improved performance.
+ * 
+ * Reasons for deprecation:
+ * - WebGL is 10-100x faster for grayscale rendering (GPU-accelerated)
+ * - No JavaScript-side grayscale→RGBA conversion needed
+ * - Native GPU support for single-channel textures
+ * - Better VSync synchronization and timing precision
+ * 
+ * Migration Guide:
+ * Replace:
+ *   import { useFrameRenderer } from '@/hooks/useFrameRenderer'
+ * With:
+ *   import { useWebGLFrameRenderer as useFrameRenderer } from '@/hooks/useWebGLFrameRenderer'
+ * 
+ * Both hooks have identical return signatures and handle grayscale frames identically.
+ * No other code changes needed.
+ * 
+ * @deprecated Use useWebGLFrameRenderer instead
  */
 export function useFrameRenderer() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const frameCache = useRef<Map<number, ImageData>>(new Map())
 
-  const renderFrame = useCallback((frameData: FrameData) => {
-    // DIAGNOSTIC: Log frame rendering attempt
-    console.log('[useFrameRenderer] Rendering frame:', {
-      frame_id: frameData.frame_id,
-      width: frameData.width_px,
-      height: frameData.height_px,
-      data_size: frameData.frame_data instanceof ArrayBuffer ? frameData.frame_data.byteLength : 'unknown'
-    })
+  hookLogger.warn('[useFrameRenderer] DEPRECATED: Use useWebGLFrameRenderer instead for better performance')
 
+  const renderFrame = useCallback((frameData: FrameData) => {
     const canvas = canvasRef.current
     if (!canvas) {
       console.warn('[useFrameRenderer] Canvas ref not available!')
@@ -96,14 +100,6 @@ export function useFrameRenderer() {
     const totalPixels = width_px * height_px
     const channels = uint8Array.length / totalPixels
 
-    // DIAGNOSTIC: Log channel detection
-    console.log('[useFrameRenderer] Frame format:', {
-      totalPixels,
-      dataLength: uint8Array.length,
-      calculatedChannels: channels,
-      isGrayscale: channels === 1
-    })
-
     // Create ImageData for canvas rendering
     const imageData = ctx.createImageData(width_px, height_px)
 
@@ -111,17 +107,53 @@ export function useFrameRenderer() {
       // RGBA format - direct transfer (legacy support)
       imageData.data.set(uint8Array)
     } else if (channels === 1) {
-      // Grayscale format (NEW: optimized for zero-overhead backend)
-      // Convert grayscale to RGBA for Canvas API
-      // This happens in the frontend, not in the critical backend playback loop!
+      // Grayscale format - convert to RGBA for Canvas API
+      // OPTIMIZED: Process in batches to minimize loop overhead
       const rgbaData = imageData.data
-      for (let i = 0; i < totalPixels; i++) {
-        const gray = uint8Array[i]
-        const rgbaIndex = i * 4
-        rgbaData[rgbaIndex] = gray     // R
-        rgbaData[rgbaIndex + 1] = gray // G
-        rgbaData[rgbaIndex + 2] = gray // B
-        rgbaData[rgbaIndex + 3] = 255  // A
+      let srcIdx = 0
+      let dstIdx = 0
+
+      // Process 4 pixels at a time to reduce loop iterations by 4x
+      const batch = totalPixels >> 2 // Divide by 4
+      const remainder = totalPixels & 3 // Modulo 4
+
+      for (let b = 0; b < batch; b++) {
+        // Pixel 1
+        const g1 = uint8Array[srcIdx++]
+        rgbaData[dstIdx++] = g1
+        rgbaData[dstIdx++] = g1
+        rgbaData[dstIdx++] = g1
+        rgbaData[dstIdx++] = 255
+
+        // Pixel 2
+        const g2 = uint8Array[srcIdx++]
+        rgbaData[dstIdx++] = g2
+        rgbaData[dstIdx++] = g2
+        rgbaData[dstIdx++] = g2
+        rgbaData[dstIdx++] = 255
+
+        // Pixel 3
+        const g3 = uint8Array[srcIdx++]
+        rgbaData[dstIdx++] = g3
+        rgbaData[dstIdx++] = g3
+        rgbaData[dstIdx++] = g3
+        rgbaData[dstIdx++] = 255
+
+        // Pixel 4
+        const g4 = uint8Array[srcIdx++]
+        rgbaData[dstIdx++] = g4
+        rgbaData[dstIdx++] = g4
+        rgbaData[dstIdx++] = g4
+        rgbaData[dstIdx++] = 255
+      }
+
+      // Handle remaining pixels
+      for (let r = 0; r < remainder; r++) {
+        const gray = uint8Array[srcIdx++]
+        rgbaData[dstIdx++] = gray
+        rgbaData[dstIdx++] = gray
+        rgbaData[dstIdx++] = gray
+        rgbaData[dstIdx++] = 255
       }
     } else {
       hookLogger.error(`Unexpected channel count: ${channels}. Expected 1 (grayscale) or 4 (RGBA).`)

@@ -66,16 +66,33 @@ find "$PWD" -name '*.pyc' -print0 | xargs -0 rm -f 2>/dev/null || true
 rm -rf .mypy_cache .pytest_cache
 rm -f logs/*.log
 
-echo "Installing backend dependencies with Poetry"
+echo "Installing backend dependencies with Poetry (CUDA PyTorch from lock file)"
 poetry install --no-interaction --sync
 popd >/dev/null
 
-echo "Cleaning desktop workspace"
+echo "Checking desktop dependencies"
 pushd "$ROOT_DIR/apps/desktop" >/dev/null
-rm -rf node_modules dist .vite .turbo
 
-echo "Installing desktop dependencies with npm"
-npm install
+# Only clean if node_modules doesn't exist or package.json changed
+if [ ! -d "node_modules" ]; then
+  echo "node_modules not found, will install dependencies"
+  NEED_NPM_INSTALL=true
+elif [ "package.json" -nt "node_modules" ]; then
+  echo "package.json newer than node_modules, reinstalling"
+  rm -rf node_modules dist .vite .turbo
+  NEED_NPM_INSTALL=true
+else
+  echo "✓ Desktop dependencies already installed"
+  NEED_NPM_INSTALL=false
+fi
+
+# Clean build artifacts regardless
+rm -rf dist .vite .turbo 2>/dev/null || true
+
+if [ "$NEED_NPM_INSTALL" = true ]; then
+  echo "Installing desktop dependencies with npm"
+  npm install
+fi
 
 export ISI_POETRY_PATH="$(command -v poetry)"
 echo "Using Poetry executable: $ISI_POETRY_PATH"

@@ -283,6 +283,7 @@ def create_handlers(services: Dict[str, Any]) -> Dict[str, Any]:
             **acquisition.get_status(),
         },
         "get_presentation_state": lambda cmd: acquisition.get_presentation_state(),
+        "display_black_screen": lambda cmd: acquisition.display_black_screen(),
         "set_acquisition_mode": lambda cmd: acquisition.set_mode(
             mode=cmd.get("mode", "preview"),
             direction=cmd.get("direction"),
@@ -1507,17 +1508,23 @@ def _get_system_health(
     """Get comprehensive system health status."""
     try:
         # Component-level health checks
+        # Check if camera is open (handles both PCO and OpenCV cameras)
+        camera_online = False
+        if camera and camera.active_camera:
+            # OpenCV camera has isOpened(), PCO camera doesn't
+            if hasattr(camera.active_camera, 'isOpened'):
+                camera_online = camera.active_camera.isOpened()
+            else:
+                # PCO camera - check if it exists (it's open if it's not None)
+                camera_online = True
+
         hardware_status = {
             "multi_channel_ipc": (
                 "online" if ipc and hasattr(ipc, "_running") else "offline"
             ),
             "parameters": "online" if param_manager else "offline",
             "display": "online",  # Display is always available if backend running
-            "camera": (
-                "online"
-                if camera and camera.active_camera and camera.active_camera.isOpened()
-                else "offline"
-            ),
+            "camera": "online" if camera_online else "offline",
             "realtime_streaming": (
                 "online"
                 if shared_memory
@@ -1620,35 +1627,26 @@ def _verify_hardware(camera, param_manager, ipc) -> Dict[str, Any]:
                 f"Detected {len(detected_cameras)} camera(s): {[cam.name for cam in camera.detected_cameras]}"
             )
 
-            # Get existing camera parameters from loaded JSON
-            camera_params = param_manager.get_parameter_group("camera")
-            selected_camera_name = camera_params.get("selected_camera")
-
             # Extract camera names for JSON serialization
             camera_names = [cam.name for cam in camera.detected_cameras]
 
-            # Update available cameras list with names (not objects!)
-            camera_updates = {"available_cameras": camera_names}
+            # Update config with FRESH camera detection (before selection)
+            # This clears any stale camera data from previous sessions
+            camera_updates = {
+                "available_cameras": camera_names,
+                "selected_camera": ""  # Clear stale selection - will be set during auto-select
+            }
 
-            # Try to open the selected camera from JSON or auto-select first available
-            # OPTIMIZATION: Reuse camera that was kept open during detection
+            # Save fresh camera list to config immediately
+            param_manager.update_parameter_group("camera", camera_updates)
+            logger.info(f"Updated config with {len(camera_names)} detected cameras: {camera_names}")
+
+            # NOW auto-select first currently available camera
             camera_to_use = None
-
-            # Check if the selected camera from JSON is available
-            if selected_camera_name and selected_camera_name in camera_names:
-                # Find camera index by name
-                for cam_info in camera.detected_cameras:
-                    if cam_info.name == selected_camera_name and cam_info.is_available:
-                        camera_to_use = (cam_info.index, cam_info.name)
-                        logger.info(
-                            f"Using camera from parameters: {selected_camera_name}"
-                        )
-                        break
-
-            # If no valid selection from JSON or not found, auto-select FIRST camera
-            if not camera_to_use and camera.detected_cameras:
+            if camera.detected_cameras:
                 first_cam = camera.detected_cameras[0]
                 camera_to_use = (first_cam.index, first_cam.name)
+                # Update runtime config with selected camera (already cleared stale data above)
                 camera_updates["selected_camera"] = first_cam.name
                 logger.info(f"Auto-selected first available camera: {first_cam.name}")
 
@@ -1658,6 +1656,8 @@ def _verify_hardware(camera, param_manager, ipc) -> Dict[str, Any]:
                     logger.info(
                         f"Camera '{camera_to_use[1]}' opened at index {camera_to_use[0]}"
                     )
+                    # Note: Camera acquisition will be started AFTER frontend ZeroMQ handshake
+                    # See _handle_camera_subscriber_confirmed() for auto-start after handshake
                 else:
                     error_msg = f"FATAL: Failed to open camera '{camera_to_use[1]}' at index {camera_to_use[0]}"
                     logger.error(error_msg)
@@ -2298,17 +2298,29 @@ class ISIMacroscopeBackend:
         def broadcast_component_health(health_status):
             """Collect and broadcast component health status."""
             try:
+                logger.debug("broadcast_component_health callback called")
                 camera = self.services["camera"]
                 shared_memory = self.services["shared_memory"]
+                unified_stimulus = self.services["unified_stimulus"]
+
+                # Check camera status (handle both OpenCV and PCO cameras)
+                camera_online = False
+                if camera.active_camera:
+                    try:
+                        # OpenCV cameras have isOpened() method
+                        if hasattr(camera.active_camera, 'isOpened'):
+                            camera_online = camera.active_camera.isOpened()
+                        else:
+                            # PCO cameras are always open if they exist
+                            camera_online = True
+                    except Exception:
+                        camera_online = False
+
                 hardware_status = {
                     "multi_channel_ipc": "online",
                     "parameters": "online",
                     "display": "online",
-                    "camera": (
-                        "online"
-                        if camera.active_camera and camera.active_camera.isOpened()
-                        else "offline"
-                    ),
+                    "camera": "online" if camera_online else "offline",
                     "realtime_streaming": (
                         "online"
                         if shared_memory._stream and shared_memory._stream._running
@@ -2317,14 +2329,26 @@ class ISIMacroscopeBackend:
                     "analysis": "online",
                 }
 
+                # Get stimulus library status (lightweight check - just checks if library dict is empty)
+                # Don't use get_status() as it computes memory usage which is expensive
+                with unified_stimulus._library_lock:
+                    library_loaded = len(unified_stimulus._frame_library) > 0
+                    is_playing = unified_stimulus._is_playing
+
                 # Broadcast via SYNC channel (not HEALTH channel)
+                logger.debug(f"Broadcasting system_health: library_loaded={library_loaded}, is_playing={is_playing}")
                 ipc.send_sync_message(
                     {
                         "type": "system_health",
                         "timestamp": time.time(),
                         "hardware_status": hardware_status,
+                        "stimulus_library_status": {
+                            "library_loaded": library_loaded,
+                            "is_playing": is_playing,
+                        },
                     }
                 )
+                logger.debug("system_health message sent via SYNC channel")
             except Exception as e:
                 logger.error(f"Error broadcasting component health: {e}", exc_info=True)
 
@@ -2332,6 +2356,10 @@ class ISIMacroscopeBackend:
             callback=broadcast_component_health, interval_sec=1.0
         )
         logger.info("Health monitoring started with component health broadcasting")
+
+        # NOTE: Auto-load removed from startup to prevent blocking
+        # Library will be auto-loaded on-demand when acquisition starts
+        # This keeps startup fast and responsive
 
         # Note: Initial stimulus frame NOT rendered at startup
         # Frames are rendered on-demand when:
@@ -2546,6 +2574,26 @@ def main():
 
         # 3. Create handler mapping (KISS pattern)
         handlers = create_handlers(services)
+
+        # 3.5. Auto-start camera for continuous live view (safe implementation)
+        # User requirement: "There is no time when camera should not show live frames"
+        # This auto-start is safe because it happens BEFORE frontend connects, so no race
+        logger.info("Auto-starting camera for continuous live preview...")
+        try:
+            camera_manager = services.get("camera")
+            if camera_manager and not camera_manager.is_streaming:
+                available_cameras = camera_manager.get_available_cameras()
+                if available_cameras:
+                    # Start first available camera
+                    camera_name = available_cameras[0].get("name", "Unknown")
+                    if camera_manager.start_acquisition(camera_name=camera_name):
+                        logger.info(f"✓ Camera auto-started: {camera_name}")
+                    else:
+                        logger.warning(f"Camera auto-start failed: {camera_name}")
+                else:
+                    logger.info("No cameras available for auto-start")
+        except Exception as e:
+            logger.warning(f"Camera auto-start exception: {e}")
 
         # 4. Create backend instance
         backend = ISIMacroscopeBackend(services, handlers)

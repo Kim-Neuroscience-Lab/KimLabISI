@@ -53,10 +53,11 @@ const base64ToBlob = (base64: string, mimeType: string = 'image/png'): Blob => {
 }
 
 /**
- * Convert RGB24 data from shared memory to a blob URL for display.
+ * Convert RGB24 data from shared memory to a blob for display.
  * RGB24 format has 3 bytes per pixel (R, G, B), no alpha channel.
+ * PERFORMANCE: Uses toDataURL() instead of toBlob() to avoid GPU readPixels stalls.
  */
-const rgb24ToBlob = async (data: ArrayBuffer, width: number, height: number): Promise<Blob> => {
+const rgb24ToBlob = (data: ArrayBuffer, width: number, height: number): Blob => {
   // Create a canvas
   const canvas = document.createElement('canvas')
   canvas.width = width
@@ -79,13 +80,19 @@ const rgb24ToBlob = async (data: ArrayBuffer, width: number, height: number): Pr
   // Put ImageData on canvas
   ctx.putImageData(imageData, 0, 0)
 
-  // Convert canvas to blob
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob)
-      else reject(new Error('Failed to convert canvas to blob'))
-    }, 'image/png')
-  })
+  // CRITICAL FIX: Use toDataURL() instead of toBlob() to avoid GPU readPixels
+  // toDataURL() uses optimized encoding path that doesn't trigger GPU-to-CPU sync
+  const dataUrl = canvas.toDataURL('image/png')
+
+  // Convert data URL to Blob
+  const base64Data = dataUrl.split(',')[1]
+  const binaryData = atob(base64Data)
+  const bytes = new Uint8Array(binaryData.length)
+  for (let i = 0; i < binaryData.length; i++) {
+    bytes[i] = binaryData.charCodeAt(i)
+  }
+
+  return new Blob([bytes], { type: 'image/png' })
 }
 
 const AnalysisViewport: React.FC<AnalysisViewportProps> = ({
@@ -575,8 +582,8 @@ const AnalysisViewport: React.FC<AnalysisViewportProps> = ({
           frameData.shm_path
         )
 
-        // Convert RGB24 to blob URL
-        const blob = await rgb24ToBlob(arrayBuffer, frameData.width_px, frameData.height_px)
+        // Convert RGB24 to blob URL (no await needed - function is now synchronous)
+        const blob = rgb24ToBlob(arrayBuffer, frameData.width_px, frameData.height_px)
         const url = URL.createObjectURL(blob)
 
         // Revoke old URL to prevent memory leak

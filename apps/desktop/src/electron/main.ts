@@ -96,10 +96,12 @@ class SharedMemoryFrameReader {
       // Detect test message for ZeroMQ synchronization handshake
       // This proves the subscriber is fully connected and ready
       if ('camera_name' in metadata && metadata.camera_name === 'TEST') {
+        console.log('[DIAGNOSTIC] Test message received - ZeroMQ camera subscriber confirmed active')
         mainLogger.info('✅ Test message received - ZeroMQ camera subscriber confirmed active')
 
         // Send confirmation to backend so it can start real camera acquisition
         await backendManager.sendStartupCommand({ type: 'camera_subscriber_confirmed' })
+        console.log('[DIAGNOSTIC] Sent camera_subscriber_confirmed to backend')
         mainLogger.info('Sent camera_subscriber_confirmed to backend')
 
         // Don't forward test message to renderer - it's only for synchronization
@@ -179,6 +181,12 @@ function resolveBackendRoot(): string {
 function resolvePoetryExecutable(): { command: string; args: string[] } {
   const explicit = process.env.ISI_POETRY_PATH?.trim()
   if (explicit) {
+    // Check if the path is an executable file first (don't split if it's a file path with spaces)
+    if (fs.existsSync(explicit) || explicit.includes('/') || explicit.includes('\\')) {
+      // It's a file path, use it directly
+      return { command: explicit, args: [] }
+    }
+    // Otherwise, it might be a command with arguments, so split it
     const parts = explicit.split(/\s+/)
     return { command: parts[0], args: parts.slice(1) }
   }

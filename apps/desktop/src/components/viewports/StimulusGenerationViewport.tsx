@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { useFrameRenderer } from '../../hooks/useFrameRenderer'
+import { useWebGLFrameRenderer as useFrameRenderer } from '../../hooks/useWebGLFrameRenderer'
 import { componentLogger } from '../../utils/logger'
 import type { ISIMessage, ControlMessage, SyncMessage } from '../../types/ipc-messages'
 import type { SharedMemoryFrameData } from '../../types/electron'
@@ -24,6 +24,7 @@ interface StimulusGenerationViewportProps {
   onDirectionChange?: (dir: 'LR' | 'RL' | 'TB' | 'BT') => void
   onFrameIndexChange?: (index: number) => void
   onShowBarMaskChange?: (show: boolean) => void
+  isActive?: boolean  // Whether this viewport is currently visible
 }
 
 const StimulusGenerationViewport: React.FC<StimulusGenerationViewportProps> = ({
@@ -39,7 +40,8 @@ const StimulusGenerationViewport: React.FC<StimulusGenerationViewportProps> = ({
   sharedShowBarMask = false,
   onDirectionChange,
   onFrameIndexChange,
-  onShowBarMaskChange
+  onShowBarMaskChange,
+  isActive = true
 }) => {
   const [isLoading, setIsLoading] = useState(true)
   const [isPreGenerating, setIsPreGenerating] = useState(false)
@@ -127,6 +129,12 @@ const StimulusGenerationViewport: React.FC<StimulusGenerationViewportProps> = ({
       }
     }
 
+    // Only subscribe if this viewport is active to prevent conflicts with AcquisitionViewport
+    if (!isActive) {
+      componentLogger.debug('Viewport not active - skipping stimulus frame listener setup')
+      return
+    }
+
     // Register IPC listener for shared memory frame metadata via electronAPI
     let unsubscribe: (() => void) | undefined
     if (window.electronAPI?.onSharedMemoryFrame) {
@@ -136,7 +144,7 @@ const StimulusGenerationViewport: React.FC<StimulusGenerationViewportProps> = ({
     return () => {
       unsubscribe?.()
     }
-  }, [renderFrame])
+  }, [renderFrame, isActive])
 
   // Listen for pre-generation progress updates via sync channel
   useEffect(() => {

@@ -93,8 +93,9 @@ def get_available_camera_indices() -> List[int]:
                 available_indices = [0]  # Fallback
 
         else:  # Windows or other
-            # For Windows/other systems, use conservative approach
-            available_indices = [0]  # Most systems have at least one camera at index 0
+            # For Windows, check multiple camera indices (DirectShow/WDM cameras)
+            # Professional cameras like PCO Panda may be at higher indices
+            available_indices = list(range(0, 10))  # Check indices 0-9
 
     except Exception as e:
         logger.debug(f"Failed to enumerate cameras via system methods: {e}")

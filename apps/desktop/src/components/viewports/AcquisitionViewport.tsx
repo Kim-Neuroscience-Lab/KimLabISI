@@ -26,7 +26,7 @@ import type { CameraParameters, StimulusParameters, MonitorParameters, Acquisiti
 import { componentLogger } from '../../utils/logger'
 import { ModeIndicatorBadge } from '../ModeIndicatorBadge'
 import { FilterWarningModal } from '../FilterWarningModal'
-import { useFrameRenderer } from '../../hooks/useFrameRenderer'
+import { useWebGLFrameRenderer } from '../../hooks/useWebGLFrameRenderer'
 
 
 const acquisitionModes = ['preview', 'record', 'playback'] as const
@@ -67,6 +67,7 @@ interface AcquisitionViewportProps {
   sharedDirection?: 'LR' | 'RL' | 'TB' | 'BT'
   sharedFrameIndex?: number
   sharedShowBarMask?: boolean
+  isActive?: boolean  // Whether this viewport is currently visible
 }
 
 const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
@@ -77,12 +78,16 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
   acquisitionParams,
   sendCommand,
   systemState,
+  isActive = true,
   sharedDirection = 'LR',
   sharedFrameIndex = 0,
   sharedShowBarMask = false
 }) => {
+  // Use WebGL for both camera and stimulus rendering (high performance, no RGBA conversion overhead)
+  const { canvasRef: cameraCanvasRef, renderFrame: renderCameraFrame } = useWebGLFrameRenderer()
+  const { canvasRef: stimulusCanvasRef, renderFrame: renderStimulusFrame } = useWebGLFrameRenderer()
+
   // Camera feed state
-  const cameraCanvasRef = useRef<HTMLCanvasElement>(null)
   const [acquisitionMode, setAcquisitionMode] = useState<AcquisitionMode>('preview')
   const [isCameraVisible, setIsCameraVisible] = useState(true)
   const [cameraError, setCameraError] = useState<string | null>(null)
@@ -95,9 +100,6 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
   const [isPlayingBack, setIsPlayingBack] = useState(false)
   const [currentPlaybackFrame, setCurrentPlaybackFrame] = useState<any>(null)
   const [isLoadingFrame, setIsLoadingFrame] = useState(false)
-
-  // Mini stimulus preview - use hook for grayscale frame support
-  const { canvasRef: stimulusCanvasRef, renderFrame: renderStimulusFrame } = useFrameRenderer()
 
   // Statistics
   const [cameraStats, setCameraStats] = useState<any>(null)
@@ -171,8 +173,27 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
   })
   const [correlationStats, setCorrelationStats] = useState<any>(null)
 
+  // Initialize stimulus library status to show proper UI immediately
+  // Status will be updated by system_health messages every 1 second
+  useEffect(() => {
+    console.log('[AcquisitionViewport] Component mounted - initializing status')
+    componentLogger.info('AcquisitionViewport mounted - initializing status')
+
+    // Set initial status to show "not loaded" until system_health updates it
+    setStimulusLibraryStatus({
+      library_loaded: false,
+      is_playing: false
+    })
+
+    console.log('[AcquisitionViewport] Initial status set to library_loaded=false')
+    componentLogger.info('Waiting for system_health broadcast to update stimulus status')
+  }, [])
+
   // Start camera preview (just camera feed, no analysis)
   const startPreview = async () => {
+    const startTime = performance.now()
+    console.log('[AcquisitionViewport] Start preview clicked at', startTime)
+
     if (!cameraParams?.selected_camera) {
       setCameraError('No camera selected')
       return
@@ -184,10 +205,12 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
       setIsPreviewActive(true) // Mark preview as explicitly active
 
       // Start camera first
+      console.log('[AcquisitionViewport] Starting camera at', performance.now())
       const cameraResult = await sendCommand?.({
         type: 'start_camera_acquisition',
         camera_name: cameraParams.selected_camera
       })
+      console.log('[AcquisitionViewport] Camera start completed at', performance.now(), 'elapsed:', (performance.now() - startTime).toFixed(2), 'ms')
 
       if (!cameraResult?.success) {
         setCameraError(cameraResult?.error || 'Failed to start camera')
@@ -196,10 +219,12 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
       }
 
       // Start preview mode with user-selected direction (proper integration!)
+      console.log('[AcquisitionViewport] Starting preview at', performance.now())
       const previewResult = await sendCommand?.({
         type: 'start_preview',
         direction: sharedDirection  // Use actual user selection, not hardcoded "LR"
       })
+      console.log('[AcquisitionViewport] Preview start completed at', performance.now(), 'total elapsed:', (performance.now() - startTime).toFixed(2), 'ms')
 
       if (!previewResult?.success) {
         setCameraError(previewResult?.error || 'Failed to start preview')
@@ -276,6 +301,7 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
     setAcquisitionStartTime(null)
     setAcquisitionStatus(null)
     setFrameCount(0)
+    setCorrelationStats(null) // Reset correlation stats which includes FPS data
 
     // Stop acquisition sequence (this also stops camera-triggered stimulus)
     try {
@@ -319,9 +345,13 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
     try {
       setIsPreviewActive(false) // Mark preview as no longer active
 
-      // Stop acquisition if running
+      // Stop acquisition if running (with graceful failure handling)
       if (isAcquiring) {
-        await sendCommand?.({ type: 'stop_acquisition' })
+        const stopAcqResult = await sendCommand?.({ type: 'stop_acquisition' })
+        // If acquisition already stopped, that's OK - we're moving to preview stop anyway
+        if (!stopAcqResult?.success && stopAcqResult?.error && !stopAcqResult.error.includes('not running')) {
+          componentLogger.warn('Acquisition stop returned warning:', stopAcqResult.error)
+        }
       }
 
       // Stop preview mode (proper integration!)
@@ -331,8 +361,9 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
 
       if (stopResult?.success) {
         componentLogger.info('Preview stopped successfully')
-      } else {
-        componentLogger.error('Failed to stop preview:', stopResult?.error)
+      } else if (stopResult?.error && !stopResult.error.includes('not running')) {
+        // Only log as error if it's not "already not running"
+        componentLogger.error('Failed to stop preview:', stopResult.error)
       }
 
       // Note: Don't stop camera - let it keep running for idle live view
@@ -341,6 +372,7 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
       setAcquisitionStartTime(null)
       setAcquisitionStatus(null)
       setFrameCount(0)
+      setCorrelationStats(null) // Reset correlation stats which includes FPS data
       // Note: isPreviewing is now derived from isPreviewActive state
     } catch (error) {
       componentLogger.error('Error stopping preview:', error)
@@ -566,70 +598,15 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
   // Playback uses togglePlayback for play/stop control (no pause/resume)
   // Frame stepping can be re-added later if needed
 
-  // Query stimulus library status on mount to show readiness indicator
-  useEffect(() => {
-    if (systemState?.isConnected && sendCommand) {
-      componentLogger.debug('Querying stimulus library status...')
-      sendCommand({ type: 'unified_stimulus_get_status' })
-        .then(result => {
-          if (result.success) {
-            componentLogger.debug('Stimulus library status received', {
-              library_loaded: result.library_loaded,
-              is_playing: result.is_playing
-            })
-            setStimulusLibraryStatus({
-              library_loaded: result.library_loaded,
-              is_playing: result.is_playing
-            })
-          } else {
-            componentLogger.error('Failed to get stimulus status:', result.error)
-          }
-        })
-        .catch(err => {
-          componentLogger.error('Error querying stimulus status:', err)
-        })
-    }
-  }, [systemState?.isConnected, sendCommand])
+  // Stimulus library status is now pushed automatically via system_health messages
+  // No polling needed - status received every 1 second via health broadcast
 
   // REMOVED: Direction changes during preview mode
   // Preview mode now runs the full acquisition sequence (all directions)
   // If user wants to change direction, they must stop and restart preview
   // This matches the documented architecture: preview = full protocol test
 
-  // Listen for stimulus library state changes (pre-generation complete)
-  useEffect(() => {
-    const handleSyncMessage = (message: any) => {
-      if (message.type === 'unified_stimulus_pregeneration_started') {
-        componentLogger.info('Stimulus pre-generation started (async)')
-        setIsPreGeneratingStimulus(true)
-      } else if (message.type === 'unified_stimulus_pregeneration_complete') {
-        componentLogger.info('Stimulus pre-generation complete - updating status')
-        setIsPreGeneratingStimulus(false)
-        setStimulusLibraryStatus({
-          library_loaded: true,
-          is_playing: false
-        })
-      } else if (message.type === 'unified_stimulus_pregeneration_failed') {
-        componentLogger.error('Stimulus pre-generation failed', message.error)
-        setIsPreGeneratingStimulus(false)
-      } else if (message.type === 'unified_stimulus_library_invalidated') {
-        componentLogger.info('Stimulus library invalidated - updating status')
-        setStimulusLibraryStatus({
-          library_loaded: false,
-          is_playing: false
-        })
-      }
-    }
-
-    let unsubscribe: (() => void) | undefined
-    if (window.electronAPI?.onSyncMessage) {
-      unsubscribe = window.electronAPI.onSyncMessage(handleSyncMessage)
-    }
-
-    return () => {
-      unsubscribe?.()
-    }
-  }, [])
+  // REMOVED: Duplicate subscription merged into unified handler below (around line 860)
 
   // Listen for camera frames from camera-specific shared memory channel
   // ALWAYS listen (no dependencies) to avoid circular dependency:
@@ -639,7 +616,6 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
   useEffect(() => {
     const handleCameraFrame = async (metadata: any) => {
       try {
-        componentLogger.debug('Received camera frame metadata', metadata)
         // Read actual frame data from shared memory using offset, size, and path
         const frameDataBuffer = await window.electronAPI.readSharedMemoryFrame(
           metadata.offset_bytes,
@@ -647,62 +623,32 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
           metadata.shm_path
         )
 
-        // Create ImageData from RGBA buffer
-        const canvas = cameraCanvasRef.current
-        if (!canvas) {
-          componentLogger.warn('Canvas ref not available')
-          return
+        // Use WebGL renderer for high-performance grayscale display (no RGBA conversion needed)
+        const completeFrameData = {
+          ...metadata,
+          frame_data: frameDataBuffer,
+          channels: 1  // Grayscale (single channel)
         }
 
-        const width = metadata.width_px
-        const height = metadata.height_px
-
-        // Set canvas dimensions
-        if (canvas.width !== width || canvas.height !== height) {
-          canvas.width = width
-          canvas.height = height
-          componentLogger.debug('Canvas resized', { width, height })
-        }
-
-        const ctx = canvas.getContext('2d')
-        if (!ctx) return
-
-        // Create ImageData directly from RGBA bytes
-        const imageData = new ImageData(
-          new Uint8ClampedArray(frameDataBuffer),
-          width,
-          height
-        )
-
-        // Render to canvas
-        ctx.putImageData(imageData, 0, 0)
+        renderCameraFrame(completeFrameData)
 
         // Update frame count during active preview or acquisition (not idle streaming)
         // Note: Playback frame counting is handled separately in playback rendering effect
         if (isPreviewing || isAcquiring) {
-          setFrameCount(prev => {
-            const newCount = prev + 1
-            // DIAGNOSTIC: Log camera frame updates during acquisition (every 60 frames to avoid spam)
-            if (isAcquiring && newCount % 60 === 0) {
-              console.log('[AcquisitionViewport] Camera frames:', {
-                frameCount: newCount,
-                isAcquiring,
-                isPreviewing,
-                timestamp_us: metadata.timestamp_us || metadata.capture_timestamp_us
-              })
-            }
-            return newCount
-          })
+          setFrameCount(prev => prev + 1)
         }
 
         setCameraStats({
-          width,
-          height,
+          width: metadata.width_px,
+          height: metadata.height_px,
           timestamp_us: metadata.timestamp_us || metadata.capture_timestamp_us,
           timestamp_ms: (metadata.timestamp_us || metadata.capture_timestamp_us) / 1000,
           frame_id: metadata.frame_id || frameCount,
           camera_name: metadata.camera_name
         })
+
+        // Camera FPS is now calculated by backend and received via correlation_update messages
+        // No frontend calculation needed
       } catch (error) {
         componentLogger.error('Failed to read camera frame from shared memory', error)
       }
@@ -724,12 +670,10 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
   }, []) // Always listen, no dependencies (breaks circular dependency)
 
   // Listen for stimulus frames for mini preview
-  // Uses useFrameRenderer hook which handles grayscale→RGBA conversion
   useEffect(() => {
     const handleStimulusFrame = async (metadata: any) => {
+      // PERFORMANCE: Removed per-frame console logging (was executing 60-200 times/sec)
       try {
-        componentLogger.debug('Received stimulus frame metadata for mini preview', metadata)
-
         // Read actual frame data from shared memory
         const frameDataBuffer = await window.electronAPI.readSharedMemoryFrame(
           metadata.offset_bytes,
@@ -745,6 +689,10 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
 
         // Use hook's renderFrame - handles grayscale (1 channel) → RGBA conversion
         renderStimulusFrame(completeFrameData)
+        // PERFORMANCE: Removed render timing log (was 60-200 logs/sec)
+
+        // Stimulus FPS is now calculated by backend and received via correlation_update messages
+        // No frontend calculation needed
 
         // Update stimulus frame info for display in info panel
         if (metadata.frame_index !== undefined && metadata.total_frames) {
@@ -754,26 +702,24 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
             direction: metadata.direction,
             angle: metadata.angle_degrees
           })
-
-          // DIAGNOSTIC: Log stimulus frame updates during acquisition
-          if (isAcquiring) {
-            console.log('[AcquisitionViewport] Stimulus frame:', {
-              frame_index: metadata.frame_index,
-              total_frames: metadata.total_frames,
-              direction: metadata.direction,
-              angle: metadata.angle_degrees
-            })
-          }
         }
       } catch (error) {
         componentLogger.error('Failed to render stimulus frame', error)
       }
     }
 
+    // Only subscribe if this viewport is active to prevent conflicts
+    if (!isActive) {
+      componentLogger.debug('Viewport not active - skipping stimulus frame listener setup')
+      return
+    }
+
+    console.log('[AcquisitionViewport] Setting up stimulus frame listener at', performance.now())
     componentLogger.debug('Setting up stimulus frame listener')
     let unsubscribe: (() => void) | undefined
     if (window.electronAPI?.onSharedMemoryFrame) {
       unsubscribe = window.electronAPI.onSharedMemoryFrame(handleStimulusFrame)
+      console.log('[AcquisitionViewport] Stimulus frame listener registered at', performance.now())
       componentLogger.debug('Stimulus frame listener registered')
     } else {
       componentLogger.warn('window.electronAPI.onSharedMemoryFrame not available')
@@ -783,7 +729,7 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
       componentLogger.debug('Cleaning up stimulus frame listener')
       unsubscribe?.()
     }
-  }, [renderStimulusFrame, isAcquiring]) // Re-subscribe when renderFrame or isAcquiring changes
+  }, [renderStimulusFrame, isActive]) // Only re-subscribe when viewport becomes active/inactive
 
   // Update histogram chart data (backend now provides Chart.js-ready format)
   const updateHistogramChart = useCallback((data: any) => {
@@ -875,7 +821,43 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
 
   // Listen for all sync messages from backend (acquisition progress, histogram, correlation)
   useEffect(() => {
+    console.log('[AcquisitionViewport] Setting up unified sync message handler')
+
     const handleSyncMessage = async (message: any) => {
+      console.log('[AcquisitionViewport] Received sync message:', message.type)
+
+      // Stimulus library state changes
+      if (message.type === 'unified_stimulus_pregeneration_started') {
+        componentLogger.info('Stimulus pre-generation started (async)')
+        setIsPreGeneratingStimulus(true)
+      } else if (message.type === 'unified_stimulus_pregeneration_complete') {
+        componentLogger.info('Stimulus pre-generation complete - updating status')
+        console.log('[AcquisitionViewport] Received pregeneration_complete with status:', message.stimulus_library_status)
+        setIsPreGeneratingStimulus(false)
+        if (message.stimulus_library_status) {
+          setStimulusLibraryStatus(message.stimulus_library_status)
+        }
+      } else if (message.type === 'unified_stimulus_pregeneration_failed') {
+        componentLogger.error('Stimulus pre-generation failed', message.error)
+        setIsPreGeneratingStimulus(false)
+      } else if (message.type === 'unified_stimulus_library_invalidated') {
+        componentLogger.info('Stimulus library invalidated - updating status')
+        if (message.stimulus_library_status) {
+          setStimulusLibraryStatus(message.stimulus_library_status)
+        }
+      } else if (message.type === 'unified_stimulus_library_loaded') {
+        componentLogger.info('Stimulus library loaded from disk - updating status')
+        if (message.stimulus_library_status) {
+          setStimulusLibraryStatus(message.stimulus_library_status)
+        }
+      } else if (message.type === 'system_health') {
+        // Update stimulus library status from periodic health broadcast
+        if (message.stimulus_library_status) {
+          console.log('[AcquisitionViewport] Received system_health with stimulus status:', message.stimulus_library_status)
+          setStimulusLibraryStatus(message.stimulus_library_status)
+        }
+      }
+
       // Acquisition progress updates
       if (message.type === 'acquisition_progress') {
         componentLogger.debug('Acquisition progress update', message)
@@ -950,10 +932,15 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
 
     let unsubscribe: (() => void) | undefined
     if (window.electronAPI?.onSyncMessage) {
+      console.log('[AcquisitionViewport] Subscribing to sync messages')
       unsubscribe = window.electronAPI.onSyncMessage(handleSyncMessage)
+      console.log('[AcquisitionViewport] Subscription successful')
+    } else {
+      console.error('[AcquisitionViewport] window.electronAPI.onSyncMessage not available!')
     }
 
     return () => {
+      console.log('[AcquisitionViewport] Cleaning up sync message subscription')
       unsubscribe?.()
     }
   }, [updateHistogramChart, updateCorrelationChart, sendCommand])
@@ -980,18 +967,6 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
             elapsed_time: result.elapsed_time,
             phase_start_time: result.phase_start_time
           })
-
-          // DIAGNOSTIC: Log acquisition status when is_running changes or in STIMULUS phase
-          if (result.is_running || result.phase === 'stimulus') {
-            console.log('[AcquisitionViewport] Acquisition status:', {
-              is_running: result.is_running,
-              phase: result.phase,
-              current_direction: result.current_direction,
-              current_cycle: result.current_cycle,
-              total_cycles: result.total_cycles,
-              elapsed_time: result.elapsed_time
-            })
-          }
 
           // Skip - completion is handled by sync message listener
         }
@@ -1135,42 +1110,10 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
     }
   }, [acquisitionMode, isPreviewing, isAcquiring])
 
-  // Auto-start preview when camera is selected (not in playback mode)
-  // DISABLED: User must explicitly press play or record to start
-  // Auto-restart camera stream when exiting playback mode or after acquisition stops
-  const hasAutoStartedCamera = useRef(false)
-  useEffect(() => {
-    // Only auto-start if:
-    // 1. Not in playback mode
-    // 2. Camera is selected
-    // 3. System is connected
-    // 4. Not currently previewing or acquiring
-    // 5. Haven't already auto-started for this camera
-    const shouldAutoStart = 
-      acquisitionMode !== 'playback' && 
-      cameraParams?.selected_camera && 
-      systemState?.isConnected && 
-      !isPreviewing && 
-      !isAcquiring &&
-      !hasAutoStartedCamera.current
-
-    if (shouldAutoStart) {
-      componentLogger.info('Auto-starting camera stream for idle view', { 
-        camera: cameraParams.selected_camera 
-      })
-      hasAutoStartedCamera.current = true
-      // Ensure camera is streaming for idle live view
-      sendCommand?.({ type: 'start_camera_acquisition' }).catch(err => {
-        componentLogger.error('Failed to auto-start camera:', err)
-        hasAutoStartedCamera.current = false // Allow retry on error
-      })
-    }
-    
-    // Reset flag when camera changes or mode changes to playback
-    if (acquisitionMode === 'playback' || !cameraParams?.selected_camera) {
-      hasAutoStartedCamera.current = false
-    }
-  }, [acquisitionMode, cameraParams?.selected_camera, systemState?.isConnected, isPreviewing, isAcquiring, sendCommand])
+  // Camera idle live view is now auto-started by backend after ZeroMQ handshake completes
+  // See backend main.py:_handle_camera_subscriber_confirmed() for implementation
+  // This ensures frames are only published AFTER frontend ZMQ subscriber is ready,
+  // preventing the "slow joiner" problem where early frames are lost
 
   // Update mini stimulus preview when parameters or shared state change
   // This triggers backend to generate and write frame to shared memory
@@ -1533,10 +1476,12 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
           </div>
         </div>
 
-        {/* Bottom row: Two plots equally sized */}
+        {/* Bottom row: 2×2 grid - Left column (histograms), Right column (timing plots) */}
         <div className="grid grid-cols-2 gap-2 flex-1 min-h-0">
-            {/* Luminance Histogram */}
-            <div className="bg-sci-secondary-800 border border-sci-secondary-600 rounded-lg p-2 flex flex-col h-full min-w-0">
+          {/* LEFT COLUMN: Two histograms stacked */}
+          <div className="flex flex-col gap-2 h-full min-w-0">
+            {/* Luminance Histogram - Top Left */}
+            <div className="bg-sci-secondary-800 border border-sci-secondary-600 rounded-lg p-2 flex flex-col flex-1 min-h-0">
               <div className="text-xs text-sci-secondary-400 mb-1 flex-none">
                 Luminance
                 {histogramStats && (
@@ -1573,8 +1518,62 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
               </div>
             </div>
 
-            {/* Frame Timing Plot - Scrolling Line Chart (Last 5s) */}
-            <div className="bg-sci-secondary-800 border border-sci-secondary-600 rounded-lg p-2 flex flex-col h-full min-w-0">
+            {/* Sync Quality Histogram - Bottom Left */}
+            <div className="bg-sci-secondary-800 border border-sci-secondary-600 rounded-lg p-2 flex flex-col flex-1 min-h-0">
+              <div className="text-xs text-sci-secondary-400 mb-1 flex-none">
+                Sync Quality Distribution
+                {correlationStats && correlationStats.matched_count > 0 && (
+                  <span className="ml-2 text-sci-secondary-500">
+                    μ={correlationStats.mean_diff_ms.toFixed(2)}ms σ={correlationStats.std_diff_ms.toFixed(2)}ms
+                  </span>
+                )}
+              </div>
+              <div className="flex-1 min-h-0">
+                <Bar
+                  data={{
+                    labels: correlationStats?.bin_edges
+                      ? correlationStats.bin_edges.slice(0, -1).map((edge: number) => edge.toFixed(1))
+                      : [],
+                    datasets: [{
+                      label: 'Sample Count',
+                      data: correlationStats?.histogram || [],
+                      backgroundColor: 'rgba(59, 130, 246, 0.6)',
+                      borderColor: 'rgba(59, 130, 246, 1)',
+                      borderWidth: 1,
+                    }]
+                  }}
+                  options={{
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                      legend: { display: false },
+                      tooltip: { enabled: true },
+                    },
+                    scales: {
+                      x: {
+                        display: true,
+                        ticks: { color: '#9ca3af', font: { size: 8 }, maxTicksLimit: 8 },
+                        grid: { display: false },
+                        title: { display: true, text: 'Δt (ms)', color: '#9ca3af', font: { size: 8 } }
+                      },
+                      y: {
+                        display: true,
+                        ticks: { color: '#9ca3af', font: { size: 8 } },
+                        grid: { color: 'rgba(156, 163, 175, 0.1)' },
+                        title: { display: true, text: 'Count', color: '#9ca3af', font: { size: 8 } }
+                      }
+                    },
+                    animation: false,
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT COLUMN: Two timing plots stacked */}
+          <div className="flex flex-col gap-2 h-full min-w-0">
+            {/* Frame Timing Plot - Top Right */}
+            <div className="bg-sci-secondary-800 border border-sci-secondary-600 rounded-lg p-2 flex flex-col flex-1 min-h-0">
               <div className="text-xs text-sci-secondary-400 mb-1 flex-none">
                 Frame Timing (Last 5s)
                 {correlationStats && correlationStats.matched_count > 0 && (
@@ -1612,7 +1611,79 @@ const AcquisitionViewport: React.FC<AcquisitionViewportProps> = ({
                 />
               </div>
             </div>
+
+            {/* Frame Rate Monitor - Bottom Right */}
+            <div className="bg-sci-secondary-800 border border-sci-secondary-600 rounded-lg p-2 flex flex-col flex-1 min-h-0">
+              <div className="text-xs text-sci-secondary-400 mb-1 flex-none">
+                Frame Rate Monitor
+              </div>
+              <div className="flex-1 flex flex-col justify-center gap-2 text-xs">
+                {/* Camera FPS */}
+                <div className="flex justify-between items-center">
+                  <span className="text-sci-secondary-400">Camera FPS:</span>
+                  <span className={`font-mono ${
+                    correlationStats?.camera_fps
+                      ? (Math.abs(correlationStats.camera_fps - (cameraParams?.camera_fps || 30)) / (cameraParams?.camera_fps || 30) < 0.05
+                        ? 'text-sci-success-400'
+                        : Math.abs(correlationStats.camera_fps - (cameraParams?.camera_fps || 30)) / (cameraParams?.camera_fps || 30) < 0.10
+                        ? 'text-yellow-400'
+                        : 'text-red-400')
+                      : 'text-sci-secondary-500'
+                  }`}>
+                    {correlationStats?.camera_fps && correlationStats?.camera_fps_std
+                      ? `${correlationStats.camera_fps.toFixed(1)} ± ${correlationStats.camera_fps_std.toFixed(1)}`
+                      : 'N/A'}
+                  </span>
+                </div>
+
+                {/* Stimulus FPS */}
+                <div className="flex justify-between items-center">
+                  <span className="text-sci-secondary-400">Stimulus FPS:</span>
+                  <span className={`font-mono ${
+                    correlationStats?.stimulus_fps
+                      ? (Math.abs(correlationStats.stimulus_fps - (monitorParams?.monitor_fps || 60)) / (monitorParams?.monitor_fps || 60) < 0.05
+                        ? 'text-sci-success-400'
+                        : Math.abs(correlationStats.stimulus_fps - (monitorParams?.monitor_fps || 60)) / (monitorParams?.monitor_fps || 60) < 0.10
+                        ? 'text-yellow-400'
+                        : 'text-red-400')
+                      : 'text-sci-secondary-500'
+                  }`}>
+                    {correlationStats?.stimulus_fps && correlationStats?.stimulus_fps_std
+                      ? `${correlationStats.stimulus_fps.toFixed(1)} ± ${correlationStats.stimulus_fps_std.toFixed(1)}`
+                      : 'N/A'}
+                  </span>
+                </div>
+
+                {/* Matched Frames */}
+                {correlationStats && correlationStats.matched_count > 0 && (
+                  <div className="flex justify-between items-center">
+                    <span className="text-sci-secondary-400">Matched:</span>
+                    <span className="text-sci-secondary-200 font-mono">
+                      {correlationStats.matched_count.toLocaleString()}
+                    </span>
+                  </div>
+                )}
+
+                {/* Frame Count */}
+                {frameCount > 0 && (
+                  <div className="flex justify-between items-center">
+                    <span className="text-sci-secondary-400">Camera Frames:</span>
+                    <span className="text-sci-secondary-200 font-mono">
+                      {frameCount.toLocaleString()}
+                    </span>
+                  </div>
+                )}
+
+                {/* Target FPS Info */}
+                {cameraParams?.camera_fps && (
+                  <div className="text-[10px] text-sci-secondary-500 text-center mt-1">
+                    Target: {cameraParams.camera_fps} fps
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
+        </div>
       </div>
 
       {/* Control Buttons */}

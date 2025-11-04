@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { componentLogger } from '../utils/logger'
+import { buildParameterConfigs } from '../utils/parameterConfigConverter'
 import {
   SlidersHorizontal,
   FolderCog,
@@ -26,239 +27,23 @@ import type {
   CameraParameters
 } from '../types/shared'
 
-// Backend-compatible parameter configurations
-const sessionParameterConfigs: ParameterConfig[] = [
-  {
-    key: 'session_name',
-    label: 'Session Name',
-    type: 'text',
-    placeholder: 'Enter session name'
-  },
-  {
-    key: 'animal_id',
-    label: 'Animal ID',
-    type: 'text',
-    placeholder: 'Enter animal ID'
-  },
-  {
-    key: 'animal_age',
-    label: 'Animal Age',
-    type: 'text',
-    placeholder: 'Enter animal age'
-  }
-]
-
-const createMonitorParameterConfigs = (autoDetected: boolean): ParameterConfig[] => [
-  {
-    key: 'selected_display',
-    label: 'Display Device',
-    type: 'select',
-    options: [] // Will be populated dynamically from detectedDisplays
-  },
-  {
-    key: 'monitor_distance_cm',
-    label: 'Monitor Distance',
-    type: 'number',
-    unit: 'cm'
-  },
-  {
-    key: 'monitor_lateral_angle_deg',
-    label: 'Lateral Angle',
-    type: 'number',
-    unit: '°'
-  },
-  {
-    key: 'monitor_tilt_angle_deg',
-    label: 'Tilt Angle',
-    type: 'number',
-    unit: '°'
-  },
-  {
-    key: 'monitor_width_cm',
-    label: 'Monitor Width',
-    type: 'number',
-    unit: 'cm'
-  },
-  {
-    key: 'monitor_height_cm',
-    label: 'Monitor Height',
-    type: 'number',
-    unit: 'cm'
-  },
-  {
-    key: 'monitor_width_px',
-    label: 'Monitor Width (px)',
-    type: 'number',
-    disabled: autoDetected
-  },
-  {
-    key: 'monitor_height_px',
-    label: 'Monitor Height (px)',
-    type: 'number',
-    disabled: autoDetected
-  },
-  {
-    key: 'monitor_fps',
-    label: 'Monitor FPS',
-    type: 'number',
-    unit: 'fps',
-    disabled: autoDetected
-  }
-]
-
-const stimulusParameterConfigs: ParameterConfig[] = [
-  {
-    key: 'checker_size_deg',
-    label: 'Checker Size',
-    type: 'number',
-    unit: '°'
-  },
-  {
-    key: 'bar_width_deg',
-    label: 'Bar Width',
-    type: 'number',
-    unit: '°'
-  },
-  {
-    key: 'drift_speed_deg_per_sec',
-    label: 'Drift Speed',
-    type: 'number',
-    unit: '°/s'
-  },
-  {
-    key: 'strobe_rate_hz',
-    label: 'Strobe Rate',
-    type: 'number',
-    unit: 'Hz'
-  },
-  {
-    key: 'contrast',
-    label: 'Contrast',
-    type: 'range',
-    min: 0,
-    max: 1,
-    step: 0.01
-  }
-]
-
-const acquisitionParameterConfigs: ParameterConfig[] = [
-  {
-    key: 'baseline_sec',
-    label: 'Baseline Duration',
-    type: 'number',
-    unit: 's'
-  },
-  {
-    key: 'between_sec',
-    label: 'Between Trials',
-    type: 'number',
-    unit: 's'
-  },
-  {
-    key: 'cycles',
-    label: 'Number of Cycles',
-    type: 'number'
-  }
-]
-
-const analysisParameterConfigs: ParameterConfig[] = [
-  {
-    key: 'area_min_size_mm2',
-    label: 'Min Area Size',
-    type: 'number',
-    step: 0.001,
-    unit: 'mm²'
-  },
-  {
-    key: 'coherence_threshold',
-    label: 'Coherence Threshold',
-    type: 'range',
-    min: 0,
-    max: 1,
-    step: 0.05
-  },
-  {
-    key: 'gradient_window_size',
-    label: 'Gradient Window',
-    type: 'number',
-    step: 2,
-    unit: 'px'
-  },
-  {
-    key: 'magnitude_threshold',
-    label: 'Magnitude Threshold',
-    type: 'range',
-    min: 0,
-    max: 1,
-    step: 0.01
-  },
-  {
-    key: 'phase_filter_sigma',
-    label: 'Phase Filter Sigma',
-    type: 'number',
-    step: 0.1,
-    unit: 'σ'
-  },
-  {
-    key: 'response_threshold_percent',
-    label: 'Response Threshold',
-    type: 'number',
-    step: 1,
-    unit: '%'
-  },
-  {
-    key: 'ring_size_mm',
-    label: 'Ring Size',
-    type: 'number',
-    step: 0.1,
-    unit: 'mm'
-  },
-  {
-    key: 'smoothing_sigma',
-    label: 'Smoothing Sigma',
-    type: 'number',
-    step: 0.1,
-    unit: 'σ'
-  },
-  {
-    key: 'vfs_threshold_sd',
-    label: 'VFS Threshold',
-    type: 'number',
-    step: 0.1,
-    unit: 'SD'
-  }
-]
-
-// Create camera parameter configs dynamically to handle disabled state
-const createCameraParameterConfigs = (autoDetected: boolean): ParameterConfig[] => [
-  {
-    key: 'selected_camera',
-    label: 'Camera Device',
-    type: 'select',
-    options: [] // Will be populated dynamically from availableCameras
-  },
-  {
-    key: 'camera_fps',
-    label: 'Camera FPS',
-    type: 'number',
-    unit: 'fps',
-    disabled: autoDetected
-  },
-  {
-    key: 'camera_width_px',
-    label: 'Camera Width',
-    type: 'number',
-    unit: 'px',
-    disabled: autoDetected
-  },
-  {
-    key: 'camera_height_px',
-    label: 'Camera Height',
-    type: 'number',
-    unit: 'px',
-    disabled: autoDetected
-  }
-]
+/**
+ * ARCHITECTURAL CHANGE: Backend parameter_config is now the Single Source of Truth (SSoT)
+ *
+ * Previously, the frontend had hardcoded parameter lists that had to be manually updated
+ * whenever parameters were added/changed in the backend. This created maintenance burden
+ * and architectural inconsistency.
+ *
+ * Now, all parameter configurations are dynamically built from the backend's parameter_config,
+ * which is sent via parameters_snapshot. The buildParameterConfigs utility converts the
+ * backend format to frontend ParameterConfig format.
+ *
+ * Benefits:
+ * - Backend is the SSoT (no duplication)
+ * - Adding new parameters to backend automatically updates UI
+ * - No manual frontend changes needed for parameter definitions
+ * - Consistent validation, types, ranges across backend and frontend
+ */
 
 interface ControlPanelProps {
   isConnected: boolean
@@ -441,70 +226,68 @@ const ControlPanel: React.FC<ControlPanelProps> = ({
   // }, [collapsedSections, isControlPanelCollapsed, onCollapseChange])
 
 
-  const sectionConfigs = React.useMemo(() => [
-    {
-      key: 'session',
-      title: 'Session',
-      icon: FolderCog,
-      configs: sessionParameterConfigs,
-      initialValues: sessionParams ?? {},
-      onParametersChange: (params: Record<string, any>) => handleParameterChange('session', params)
-    },
-    {
-      key: 'monitor',
-      title: 'Monitor',
-      icon: MonitorCog,
-      configs: createMonitorParameterConfigs(false).map(config =>
-        config.key === 'selected_display'
-          ? { ...config, options: availableDisplays.map(display => ({ value: display, label: display })) }
-          : config
-      ),
-      initialValues: monitorParams ?? {},
-      onParametersChange: (params: Record<string, any>) => handleParameterChange('monitor', params)
-    },
-    {
-      key: 'stimulus',
-      title: 'Stimulus',
-      icon: Columns3Cog,
-      configs: stimulusParameterConfigs,
-      initialValues: stimulusParams ?? {},
-      onParametersChange: (params: Record<string, any>) => handleParameterChange('stimulus', params)
-    },
-    {
-      key: 'camera',
-      title: 'Camera',
-      icon: Video,
-      configs: createCameraParameterConfigs(false).map(config =>
-        config.key === 'selected_camera'
-          ? { ...config, options: availableCameras.map(cam => ({ value: cam, label: cam })) }
-          : config
-      ),
-      initialValues: cameraParams ?? {},
-      onParametersChange: (params: Record<string, any>) => handleParameterChange('camera', params)
-    },
-    {
-      key: 'acquisition',
-      title: 'Acquisition',
-      icon: FileVideoCamera,
-      configs: acquisitionParameterConfigs,
-      initialValues: acquisitionParams ?? {},
-      onParametersChange: (params: Record<string, any>) => handleParameterChange('acquisition', params)
-    },
-    {
-      key: 'analysis',
-      title: 'Analysis',
-      icon: BrainCog,
-      configs: analysisParameterConfigs,
-      initialValues: analysisParams ?? {},
-      onParametersChange: (params: Record<string, any>) => handleParameterChange('analysis', params)
-    }
-  ], [
+  // Build section configs dynamically from backend parameter_config (SSoT)
+  const sectionConfigs = React.useMemo(() => {
+    // Hardware parameters that are auto-detected should be disabled
+    const hardwareDisabledKeys = ['camera_fps', 'camera_width_px', 'camera_height_px',
+                                   'monitor_width_px', 'monitor_height_px', 'monitor_fps']
+
+    return [
+      {
+        key: 'session',
+        title: 'Session',
+        icon: FolderCog,
+        configs: buildParameterConfigs('session', parameterConfig, sessionParams),
+        initialValues: sessionParams ?? {},
+        onParametersChange: (params: Record<string, any>) => handleParameterChange('session', params)
+      },
+      {
+        key: 'camera',
+        title: 'Camera',
+        icon: Video,
+        configs: buildParameterConfigs('camera', parameterConfig, cameraParams, hardwareDisabledKeys),
+        initialValues: cameraParams ?? {},
+        onParametersChange: (params: Record<string, any>) => handleParameterChange('camera', params)
+      },
+      {
+        key: 'monitor',
+        title: 'Monitor',
+        icon: MonitorCog,
+        configs: buildParameterConfigs('monitor', parameterConfig, monitorParams, hardwareDisabledKeys),
+        initialValues: monitorParams ?? {},
+        onParametersChange: (params: Record<string, any>) => handleParameterChange('monitor', params)
+      },
+      {
+        key: 'stimulus',
+        title: 'Stimulus',
+        icon: Columns3Cog,
+        configs: buildParameterConfigs('stimulus', parameterConfig, stimulusParams),
+        initialValues: stimulusParams ?? {},
+        onParametersChange: (params: Record<string, any>) => handleParameterChange('stimulus', params)
+      },
+      {
+        key: 'acquisition',
+        title: 'Acquisition',
+        icon: FileVideoCamera,
+        configs: buildParameterConfigs('acquisition', parameterConfig, acquisitionParams),
+        initialValues: acquisitionParams ?? {},
+        onParametersChange: (params: Record<string, any>) => handleParameterChange('acquisition', params)
+      },
+      {
+        key: 'analysis',
+        title: 'Analysis',
+        icon: BrainCog,
+        configs: buildParameterConfigs('analysis', parameterConfig, analysisParams),
+        initialValues: analysisParams ?? {},
+        onParametersChange: (params: Record<string, any>) => handleParameterChange('analysis', params)
+      }
+    ]
+  }, [
+    parameterConfig,
     sessionParams,
+    cameraParams,
     monitorParams,
     stimulusParams,
-    cameraParams,
-    availableCameras,
-    availableDisplays,
     acquisitionParams,
     analysisParams,
     handleParameterChange

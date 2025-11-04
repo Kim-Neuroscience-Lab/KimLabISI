@@ -125,6 +125,52 @@ class TimestampSynchronizationTracker:
                     f"dropping oldest entry from {dropped['camera_timestamp']}"
                 )
 
+    def _calculate_fps_from_timestamps(
+        self, timestamps: List[int], prefix: str
+    ) -> Dict[str, Any]:
+        """
+        Calculate FPS and standard deviation from a list of timestamps.
+
+        Args:
+            timestamps: List of timestamps in microseconds
+            prefix: Prefix for the returned keys ("camera" or "stimulus")
+
+        Returns:
+            Dictionary with FPS and std keys, or null values if insufficient data
+        """
+        if len(timestamps) < 2:
+            return {
+                f"{prefix}_fps": None,
+                f"{prefix}_fps_std": None,
+            }
+
+        # Convert timestamps to intervals (milliseconds)
+        intervals_ms = []
+        for i in range(1, len(timestamps)):
+            interval_us = timestamps[i] - timestamps[i - 1]
+            intervals_ms.append(interval_us / 1000.0)
+
+        if not intervals_ms:
+            return {
+                f"{prefix}_fps": None,
+                f"{prefix}_fps_std": None,
+            }
+
+        # Calculate mean interval and FPS
+        intervals_array = np.array(intervals_ms, dtype=float)
+        mean_interval_ms = float(np.mean(intervals_array))
+        fps = 1000.0 / mean_interval_ms if mean_interval_ms > 0 else 0.0
+
+        # Calculate standard deviation of FPS
+        # Using propagation of uncertainty: σ(1/x) ≈ σ(x) / x²
+        std_interval_ms = float(np.std(intervals_array))
+        fps_std = (1000.0 / (mean_interval_ms ** 2)) * std_interval_ms if mean_interval_ms > 0 else 0.0
+
+        return {
+            f"{prefix}_fps": float(fps),
+            f"{prefix}_fps_std": float(fps_std),
+        }
+
     def get_synchronization_data(self) -> Dict[str, Any]:
         """
         Return timestamp synchronization dataset and summary statistics.
@@ -154,6 +200,10 @@ class TimestampSynchronizationTracker:
                         "max_diff_ms": 0.0,
                         "histogram": [],
                         "bin_edges": [],
+                        "camera_fps": None,
+                        "camera_fps_std": None,
+                        "stimulus_fps": None,
+                        "stimulus_fps_std": None,
                     },
                 }
 
@@ -176,6 +226,10 @@ class TimestampSynchronizationTracker:
                     "max_diff_ms": 0.0,
                     "histogram": [],
                     "bin_edges": [],
+                    "camera_fps": None,
+                    "camera_fps_std": None,
+                    "stimulus_fps": None,
+                    "stimulus_fps_std": None,
                 }
             else:
                 hist, bin_edges = np.histogram(diffs_ms, bins=50)
@@ -190,6 +244,25 @@ class TimestampSynchronizationTracker:
                     "histogram": hist.tolist(),
                     "bin_edges": bin_edges.tolist(),
                 }
+
+            # Calculate camera FPS from camera timestamps
+            camera_fps_data = self._calculate_fps_from_timestamps(
+                [entry["camera_timestamp"] for entry in recent_entries],
+                "camera"
+            )
+            stats.update(camera_fps_data)
+
+            # Calculate stimulus FPS from stimulus timestamps
+            stimulus_timestamps = [
+                entry["stimulus_timestamp"]
+                for entry in recent_entries
+                if entry["stimulus_timestamp"] is not None
+            ]
+            stimulus_fps_data = self._calculate_fps_from_timestamps(
+                stimulus_timestamps,
+                "stimulus"
+            )
+            stats.update(stimulus_fps_data)
 
             # Include window metadata for debugging
             window_info = {}

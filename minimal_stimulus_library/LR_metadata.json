@@ -1,0 +1,29 @@
+{
+  "direction": "LR",
+  "num_frames": 1867,
+  "start_angle": 70.04064586455894,
+  "end_angle": -70.04064586455894,
+  "duration_sec": 15.564587969901986,
+  "fps": 120,
+  "stimulus_params": {
+    "background_luminance": 0.0,
+    "bar_width_deg": 20,
+    "checker_size_deg": 25,
+    "contrast": 1.0,
+    "drift_speed_deg_per_sec": 9,
+    "strobe_rate_hz": 6
+  },
+  "monitor_params": {
+    "available_displays": [],
+    "monitor_distance_cm": 25.0,
+    "monitor_fps": 120,
+    "monitor_height_cm": 33.5664,
+    "monitor_height_px": 1440,
+    "monitor_lateral_angle_deg": 30.0,
+    "monitor_tilt_angle_deg": 20.0,
+    "monitor_width_cm": 59.6736,
+    "monitor_width_px": 2560,
+    "selected_display": ""
+  },
+  "spherical_transform": true
+}

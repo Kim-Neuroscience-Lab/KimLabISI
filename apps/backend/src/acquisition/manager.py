@@ -378,34 +378,62 @@ class AcquisitionManager:
             self.camera_fps: float = float(camera_fps_value)
 
             # CRITICAL: Check if stimulus library is pre-generated
-            # User MUST consciously generate and verify stimulus before acquisition
-            # Auto-generation is NOT allowed - user must use Stimulus Generation viewport
+            # If not in memory, try to auto-load from disk (with parameter validation)
+            # Auto-generation is NOT allowed - library must exist either in memory or on disk
             status = self.unified_stimulus.get_status()
             if not status.get("library_loaded"):
-                error_msg = (
-                    "Stimulus library must be pre-generated before acquisition. "
-                    "Please go to Stimulus Generation viewport and generate the library."
-                )
-                logger.error(f"Acquisition start failed: {error_msg}")
+                logger.info("Stimulus library not in memory, attempting auto-load from disk...")
 
-                # Send error to frontend with redirect action
-                if self.ipc:
-                    self.ipc.send_sync_message(
-                        {
-                            "type": "acquisition_start_failed",
-                            "reason": "stimulus_not_pre_generated",
-                            "message": error_msg,
-                            "action": "redirect_to_stimulus_generation",
-                            "timestamp": time.time(),
+                # Try to load from default location with parameter validation
+                load_result = self.unified_stimulus.load_library_from_disk(force=False)
+
+                if load_result.get("success"):
+                    logger.info("Successfully auto-loaded stimulus library from disk")
+                    # Re-check status after loading
+                    status = self.unified_stimulus.get_status()
+                    if status.get("library_loaded"):
+                        logger.info("Stimulus library now loaded and ready for acquisition")
+                        # Continue to acquisition start
+                    else:
+                        # Should not happen, but handle gracefully
+                        error_msg = "Auto-load succeeded but library not available. Please regenerate stimulus."
+                        logger.error(f"Acquisition start failed: {error_msg}")
+                        return {
+                            "success": False,
+                            "error": error_msg,
+                            "reason": "stimulus_load_inconsistent",
                         }
-                    )
+                else:
+                    # Auto-load failed - library doesn't exist or parameters mismatch
+                    load_error = load_result.get("error", "Unknown error")
+                    logger.warning(f"Could not auto-load stimulus library: {load_error}")
 
-                return {
-                    "success": False,
-                    "error": error_msg,
-                    "reason": "stimulus_not_pre_generated",
-                    "action": "redirect_to_stimulus_generation",
-                }
+                    error_msg = (
+                        f"Stimulus library not available. Auto-load failed: {load_error}. "
+                        "Please go to Stimulus Generation viewport and generate the library."
+                    )
+                    logger.error(f"Acquisition start failed: {error_msg}")
+
+                    # Send error to frontend with redirect action
+                    if self.ipc:
+                        self.ipc.send_sync_message(
+                            {
+                                "type": "acquisition_start_failed",
+                                "reason": "stimulus_not_available",
+                                "message": error_msg,
+                                "action": "redirect_to_stimulus_generation",
+                                "timestamp": time.time(),
+                                "auto_load_error": load_error,
+                            }
+                        )
+
+                    return {
+                        "success": False,
+                        "error": error_msg,
+                        "reason": "stimulus_not_available",
+                        "action": "redirect_to_stimulus_generation",
+                        "auto_load_error": load_error,
+                    }
 
             # Set mode based on record_data flag
             self.target_mode = "record" if record_data else "preview"
@@ -480,23 +508,38 @@ class AcquisitionManager:
             self.synchronization_tracker.clear()
             self.synchronization_tracker.enable()
 
+        # Start stimulus playback for presentation monitor BEFORE acquisition loop
+        # User wants stimulus showing on presentation monitor during entire preview/acquisition
+        monitor_params = pm.get_parameter_group("monitor")
+        monitor_fps = monitor_params.get("monitor_fps")
+        if monitor_fps and isinstance(monitor_fps, (int, float)) and monitor_fps > 0:
+            # UnifiedStimulus now handles thread synchronization internally
+            # No need to check or stop existing playback - start_playback() will handle it
+
+            # Start playback with first direction (will be synchronized inside acquisition loop)
+            playback_result = self.unified_stimulus.start_playback(
+                direction=self.directions[0],
+                monitor_fps=float(monitor_fps)
+            )
+            if playback_result.get("success"):
+                logger.info("Stimulus playback started for presentation monitor")
+
+                # Broadcast presentation enabled state to frontend
+                if self.ipc:
+                    self.ipc.send_sync_message({
+                        "type": "presentation_stimulus_state",
+                        "enabled": True,
+                        "timestamp": time.time()
+                    })
+                    logger.info("Broadcast presentation_stimulus_state: enabled=True")
+            else:
+                logger.warning(f"Failed to start stimulus playback: {playback_result.get('error')}")
+
         # Start acquisition thread
         self.acquisition_thread = threading.Thread(
             target=self._acquisition_loop, name="AcquisitionManager", daemon=True
         )
         self.acquisition_thread.start()
-
-        # Broadcast presentation stimulus state change to enable presentation window
-        # This tells the presentation window to start rendering frames from shared memory
-        if self.ipc:
-            self.ipc.send_sync_message(
-                {
-                    "type": "presentation_stimulus_state",
-                    "enabled": True,
-                    "timestamp": time.time(),
-                }
-            )
-            logger.info("Sent presentation_stimulus_state: enabled=True")
 
         return {
             "success": True,
@@ -528,22 +571,30 @@ class AcquisitionManager:
         if self.acquisition_thread:
             self.acquisition_thread.join(timeout=2.0)
 
+        # Stop stimulus playback
+        try:
+            stop_result = self.unified_stimulus.stop_playback()
+            if stop_result.get("success"):
+                logger.info("Stimulus playback stopped")
+
+                # Broadcast presentation disabled state to frontend
+                if self.ipc:
+                    self.ipc.send_sync_message({
+                        "type": "presentation_stimulus_state",
+                        "enabled": False,
+                        "timestamp": time.time()
+                    })
+                    logger.info("Broadcast presentation_stimulus_state: enabled=False")
+            else:
+                logger.warning(f"Failed to stop stimulus playback: {stop_result.get('error')}")
+        except Exception as e:
+            logger.warning(f"Error stopping stimulus playback: {e}")
+
         # Display black screen when stopping
         try:
             self._display_black_screen()
         except Exception as e:
             logger.warning(f"Failed to display black screen when stopping: {e}")
-
-        # Broadcast presentation stimulus state change to disable presentation window
-        if self.ipc:
-            self.ipc.send_sync_message(
-                {
-                    "type": "presentation_stimulus_state",
-                    "enabled": False,
-                    "timestamp": time.time(),
-                }
-            )
-            logger.info("Sent presentation_stimulus_state: enabled=False")
 
         with self._state_lock:
             self.phase = AcquisitionPhase.IDLE
@@ -655,6 +706,13 @@ class AcquisitionManager:
                             f"Please set monitor.monitor_fps parameter. Received: {monitor_fps}"
                         )
 
+                    # Stop previous direction's playback if any, then start new direction
+                    if self.unified_stimulus.is_playing():
+                        logger.info(f"Stopping previous direction playback before starting {direction}")
+                        self.unified_stimulus.stop_playback()
+                        # Brief wait to ensure clean thread exit
+                        time.sleep(0.05)  # 50ms should be enough for thread cleanup
+
                     # Start unified stimulus playback for this direction
                     start_result = self.unified_stimulus.start_playback(
                         direction=direction, monitor_fps=monitor_fps
@@ -681,17 +739,11 @@ class AcquisitionManager:
                     # Sleep for sweep duration (unified stimulus plays in background thread)
                     self._wait_duration(sweep_duration_sec)
 
-                    # Stop unified stimulus playback
-                    stop_result = self.unified_stimulus.stop_playback()
-                    if not stop_result.get("success"):
-                        logger.warning(
-                            f"Failed to stop unified stimulus: {stop_result.get('error')}"
-                        )
-                    logger.info(f"Unified stimulus playback stopped for {direction}")
+                    # Note: Don't stop playback here - let it continue looping for presentation monitor
+                    # Playback will automatically switch directions when acquisition loop moves to next direction
+                    # This keeps stimulus visible on presentation monitor between cycles
 
-                    # Always exit STIMULUS phase immediately after stopping stimulus
-                    # This ensures we never remain in STIMULUS phase without active stimulus
-                    # Timestamp is cleared both by stop_stimulus() and _enter_phase()
+                    # Exit STIMULUS phase after cycle completes
                     if cycle < self.cycles - 1:
                         # More cycles remain - enter between-trials phase
                         self._enter_phase(AcquisitionPhase.BETWEEN_TRIALS)

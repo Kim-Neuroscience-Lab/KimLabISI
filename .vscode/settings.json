@@ -26,5 +26,8 @@
         "pgrep",
         "pkill",
         "taskbars"
+    ],
+    "cursorpyright.analysis.extraPaths": [
+        "./backend/src"
     ]
 }
