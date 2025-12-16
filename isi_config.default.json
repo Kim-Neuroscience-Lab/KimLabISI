@@ -1,6 +1,8 @@
 {
   "display": {
     "index": null,
+    "resolution_width": null,
+    "resolution_height": null,
     "distance_cm": 10.0,
     "width_cm": null,
     "height_cm": null,
@@ -23,8 +25,7 @@
   },
   "camera": {
     "index": null,
-    "width_px": null,
-    "height_px": null,
+    "binning": 1,
     "exposure_us": null,
     "gain": null,
     "use_hardware_timestamps": true

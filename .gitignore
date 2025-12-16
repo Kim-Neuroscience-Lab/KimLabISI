@@ -141,3 +141,4 @@ logs/
 
 # Local configuration (user-specific settings)
 isi_config.json
+.archive

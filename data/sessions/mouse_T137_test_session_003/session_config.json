@@ -1,0 +1,41 @@
+{
+  "session_id": "mouse_T137_test_session_003",
+  "created_at": "2025-12-08T13:57:48.880716",
+  "last_modified": "2025-12-08T14:10:24.942458",
+  "preparation": {
+    "head_ring": {
+      "center_x": 954,
+      "center_y": 737,
+      "radius": 520,
+      "timestamp": "2025-12-08T14:10:24.941459"
+    },
+    "camera": {
+      "exposure_us": 1004.0,
+      "roi": null,
+      "timestamp": "2025-12-08T14:10:24.942458"
+    }
+  },
+  "stimulus": {},
+  "acquisition": {
+    "params": {
+      "num_cycles": 1,
+      "baseline_duration_sec": 0.0,
+      "between_stimulus_interval_sec": 0.0,
+      "directions": [
+        "LR_cycle1",
+        "RL_cycle1",
+        "TB_cycle1",
+        "BT_cycle1"
+      ]
+    },
+    "acquired_at": "2025-12-08T13:59:34.975884"
+  },
+  "analysis": {
+    "params": {
+      "coherence_threshold": 0.35,
+      "magnitude_threshold": 0.05,
+      "smoothing_sigma": 3.0
+    },
+    "analyzed_at": "2025-12-08T14:01:13.293103"
+  }
+}

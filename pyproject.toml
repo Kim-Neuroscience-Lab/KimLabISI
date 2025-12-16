@@ -1,21 +1,31 @@
 [tool.poetry]
 name = "kimlab-isi"
-version = "2.0.0"
-description = "Intrinsic Signal Imaging for Retinotopic Mapping"
+version = "0.1.0"
+description = "Intrinsic Signal Imaging for Retinotopic Mapping (Pre-release)"
 authors = ["Kim Lab"]
 readme = "README.md"
 packages = [{include = "isi"}]
 
 [tool.poetry.dependencies]
-python = "^3.10"
+python = ">=3.10,<3.13"  # PCO SDK requires Python 3.8-3.12 (not 3.13+)
 PyQt6 = "^6.6.0"
 pyqtgraph = "^0.13.0"
-torch = "^2.0.0"
 numpy = "^1.24.0"
 scipy = "^1.10.0"
 opencv-python = "^4.7.0"
 h5py = "^3.8.0"
 pillow = "^10.0.0"
+pco = "^2.4.1"
+pyopengl = "^3.1.10"
+pyopengl-accelerate = "^3.1.10"
+torch = "^2.0.0"  # GPU-accelerated stimulus generation
+glfw = "^2.10.0"
+matplotlib = "^3.10.7"
+cupy-cuda12x = "^13.6.0"
+tqdm = "^4.67.1"
+
+[tool.poetry.scripts]
+isi = "isi.main:main"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^7.4.0"

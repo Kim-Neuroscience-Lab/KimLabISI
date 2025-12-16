@@ -1,0 +1,2134 @@
+user manual
+
+pco.python
+
+import
+pco
+with p
+co.Cam
+era()
+import cam
+as cam
+pciom .record
+:
+a
+(
+ge, me )
+with p
+t
+a = ca
+co.pCam
+m.imag
+lt.eirmas()
+e()
+h
+a
+p
+o
+s
+l
+c
+w
+t
+a
+(
+c
+.
+m
+i
+a
+s
+.
+m
+import im recor how()
+agme:, c
+d
+a
+(
+m
+pco ge, me )
+ap=‘gr
+ta = c
+ay
+with p pl
+a
+m
+.image
+co.Cta.mimsh
+plt era ow
+()
+cam.re .show(()) (aismacgaem,: cma
+p=‘gra
+image, cord()
+y‘)
+meta =
+cam.im
+plt.im
+age()
+plt.sh show(im
+age, c
+ow()
+map=‘g
+ray‘)
+
+excelitas.com
+
+pco.python
+
+Excelitas PCO GmbH asks you to carefully read and follow the instructions in this document.
+For any questions or comments, please feel free to contact us at any time.
+
+address:
+
+Excelitas PCO GmbH
+Donaupark 11
+93309 Kelheim, Germany
+
+phone:
+
+(+49) 9441-2005-0
+(+1) 866-662-6653
+(+86) 0512-6763-4643
+
+mail:
+
+pco@excelitas.com
+
+web:
+
+www.excelitas.com/pco
+
+pco.python user manual 2.4.1
+Released June 2025
+©Copyright Excelitas PCO GmbH
+
+This work is licensed under the Creative Commons Attribution-NoDerivatives 4.0 International License. To
+view a copy of this license, visit http://creativecommons.org/licenses/by-nd/4.0/ or send a letter to Creative
+Commons, PO Box 1866, Mountain View, CA 94042, USA.
+
+pco.python user manual 2.4.1
+
+2
+
+pco.python
+
+Contents
+1 General
+1.1 Installation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+1.2 Basic Usage . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+1.3 Recorder Modes . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+1.4 Image Formats . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+1.5 Event and Error Logging . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+
+5
+5
+6
+6
+7
+8
+
+2 API Documentation
+2.1 Methods . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.1 __init__ . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.2 __exit__ . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.3 close . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.4 default_configuration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.5 configureHWIO_1_exposureTrigger . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.6 configureHWIO_2_acquireEnable . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.7 configureHWIO_3_statusBusy . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.8 configureHWIO_4_statusExpos . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.9 configure_auto_exposure . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.10 auto_exposure_on . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.11 auto_exposure_off . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.12 record . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.13 stop . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.14 wait_for_first_image . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.15 wait_for_new_image . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.16 get_convert_control . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.17 set_convert_control . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.18 load_lut . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.19 adapt_white_balance . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.20 image . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.21 images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.22 image_average . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.23 switch_to_camram . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.1.24 set_camram_allocation . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2 Properties . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.1 camera_name . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.2 camera_serial . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.3 interface . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.4 raw_format . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.5 is_recording . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.6 is_color . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.7 recorded_image_count . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.8 has_ram . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.9 camram_segment . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.10 camram_max_images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.11 camram_num_images . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.12 exposure_time . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.13 delay_time . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.14 description . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.2.15 configuration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.3 Objects . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.3.1 sdk . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.3.2 rec . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+
+9
+10
+10
+11
+11
+11
+12
+12
+13
+14
+15
+16
+17
+17
+18
+18
+18
+19
+19
+20
+20
+21
+23
+24
+25
+25
+26
+26
+26
+26
+26
+26
+26
+26
+27
+27
+27
+27
+27
+27
+27
+29
+31
+31
+31
+
+pco.python user manual 2.4.1
+
+3
+
+pco.python
+
+2.3.3 conv . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.4 XCite . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.4.1 __init__ . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.4.2 __exit__ . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.4.3 close . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.4.4 default_configuration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.4.5 switchOn . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.4.6 switchOff . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.4.7 Properties . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.4.7.1 configuration . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.4.7.2 description . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.4.8 Objects . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+2.4.8.1 xcite . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+
+31
+32
+32
+32
+32
+33
+33
+33
+33
+33
+33
+34
+34
+
+3 About Excelitas PCO
+
+35
+
+pco.python user manual 2.4.1
+
+4
+
+pco.python
+
+Chapter 1
+
+1 General
+The Python package pco is a powerful and easy to use high level Software Development Kit (SDK)
+for working with PCO cameras. It contains everything needed for camera setup, image acquistion,
+readout and color conversion.
+The high-level class architecture makes it very easy to integrate PCO cameras into your own
+software, while still having access to the underlying pco.sdk and pco.recorder interface for a
+detailed control of all possible functionalities.
+
+1.1 Installation
+Install from pypi (recommended):
+$ pip install pco
+Besides the Python Standard Libary the package numpy is required and installed automatically.
+For image display, the following modules can be used:
+• opencv-python
+• matplotlib
+• Pillow
+The pco module is supported for python versions greater 3.8.
+Note:
+
+For cameras with USB interface on linux you will need to add usb rules to the system.
+This can be done with executing the following shell script as sudo:
+echo "# links for pco usb cameras" >> ./pco_usb.rules
+echo "# " >> ./pco_usb.rules
+echo 'SUBSYSTEM=="usb" , ATTR{idVendor}=="1cb2" , GROUP="video" , ←MODE="0666" , SYMLINK+="pco_usb_camera%n"' >> ./pco_usb.rules
+mkdir -p "/etc/udev/rules.d"
+# copy usb rules if not existing
+FILE=/etc/udev/rules.d/pco_usb.rules
+if ! [ -f "$FILE" ]; then
+cp ./pco_usb.rules "/etc/udev/rules.d"
+# update udev rules
+udevadm trigger || true
+fi
+rm "./pco_usb.rules"
+
+pco.python user manual 2.4.1
+
+5
+
+pco.python
+
+Chapter 1
+
+1.2 Basic Usage
+import matplotlib.pyplot as plt
+import pco
+with pco.Camera() as cam:
+cam.record(mode="sequence")
+image, meta = cam.image()
+plt.imshow(image, cmap='gray')
+plt.show()
+
+1.3 Recorder Modes
+Depending on your workflow you can choose between different recording modes.
+In blocking modes the record function waits until the specified number of images is reached.
+In non-blocking modes the caller must ensure that either recording is finished or the process is
+waiting for the next acquired image (wait_for_first_image / wait_for_new_image), e.g.
+for live view.
+Memory modes are holding image data in RAM, while file modes save images directly to file(s) on
+the disk. However, images acquired with file mode can also be accessed from memory via image
+functions after recording is done.
+CamRam modes are using the camera’s internal RAM memory for high-speed acquisition. Images
+can be queried by reading from a segment or on the fly.
+Mode
+sequence
+
+Storage
+Memory
+
+Blocking
+yes
+
+sequence non blocking
+
+Memory
+
+no
+
+ring buffer
+
+Memory
+
+no
+
+pco.python user manual 2.4.1
+
+Description
+Record a sequence of
+images.
+Record a sequence of
+images, do not wait until
+record is finished.
+Continuously
+record
+images in a ringbuffer,
+once the buffer is full, old
+images are overwritten.
+Continued on next page
+
+6
+
+pco.python
+
+Chapter 1
+
+Mode
+fifo
+
+Storage
+Memory
+
+sequence dpcore
+
+Memory
+
+sequence non blocking dpcore
+
+Memory
+
+ring buffer dpcore
+
+Memory
+
+fifo dpcore
+
+Memory
+
+tif
+
+File
+
+multitif
+
+File
+
+pcoraw
+
+File
+
+dicom
+
+File
+
+multidicom
+
+File
+
+camram_segement
+
+Camera RAM
+
+camram_ring
+
+Camera RAM
+
+Continued from previous page
+Blocking Description
+no
+Record images in fifo
+mode, i.e. you will always
+read images sequentially
+and once the buffer is full,
+recording will pause until
+older images have been
+read.
+yes
+Same as sequence,
+but
+with
+DotPhoton
+preparation enabled.
+no
+Same
+as
+sequence_non_blocking
+, but with DotPhoton
+preparation enabled.
+no
+Same as ring_buffer,
+but
+with
+DotPhoton
+preparation enabled.
+no
+Same as fifo, but with
+DotPhoton preparation
+enabled.
+no
+Record images directly
+as tif files.
+no
+Record images directly
+as one or more multitiff
+file(s).
+no
+Record images directly
+as one pcoraw file.
+no
+Record images directly
+as dicom files.
+no
+Record images directly
+as one or more multidicom file(s).
+no
+Record images to camera
+memory.
+Stops when
+segment is full.
+no
+Record images to camera
+memory. Ram segment
+is used as ring buffer.
+
+In the code this is represented as string, transferred to the record function (default is sequence):
+Note
+
+For more information on the DotPhoton preparation and image compression, please visit DotPhoton
+or feel free to contact us.
+
+1.4 Image Formats
+All image data is always transferred as 2D or 3D numpy array. Besides the standard 16 bit raw
+image data you also have the possibility to get your images in different formats, shown in the table
+below.
+
+pco.python user manual 2.4.1
+
+7
+
+pco.python
+
+Chapter 1
+
+The format is selected when calling the image / images / image_average functions (see 2.1.20,
+2.1.21, 2.1.22) of the Camera class. The image data is stored as numpy array, which enables you
+to work with it in the most pythonic way.
+Format
+Mono8,mono8
+Mono16,mono16,raw16,bw16
+BGR8,bgr
+RGB8,rgb
+BGRA8,bgra8,bgra
+RGBA8,rgba8,rgba
+BGR16,bgr16
+RGB16,rgb16
+
+Note
+
+Description
+Get image as 8 bit grayscale data.
+Get image as 16 bit grayscale/raw data.
+Get image as 24 bit color data in bgr format.
+Get image as 24 bit color data in rgb format.
+Get image as 32 bit color data (with alpha channel) in bgra
+format.
+Get image as 32 bit color data (with alpha channel) in rgba
+format.
+Get image as 48 bit color data in bgr format (only possible
+for color cameras).
+Get image as 48 bit color data in rgb format (only possible
+for color cameras).
+
+For monochrome cameras, the BGR16 format is not available and the colors in the BGR8/ BGRA8
+depend on the selected lut, which is a standard grayscale mapping by default. For selecting
+different lut files you can use the functions setConvertControl (see 2.1.17) or loadlut (see
+2.1.18) from the camera class.
+
+1.5 Event and Error Logging
+The pco package supports the python logging library, to enable logging output of the pco
+package. Therefore, the predefined StreamHandler from the pco package can be used:
+logger = logging.getLogger("pco")
+logger.setLevel(logging.INFO)
+logger.addHandler(pco.stream_handler)
+Supported logging levels are: ERROR, WARNING, INFO, DEBUG.
+The logging output has following format and is written to sys.stderr:
+...
+[2023-03-07 10:39:21,270] [0.016 s] [sdk] get_camera_type: OK
+...
+
+pco.python user manual 2.4.1
+
+8
+
+pco.python
+
+Chapter 2
+
+2 API Documentation
+This section describes the methods, variables and objects of the Camera class. The following list
+provides a short overview of the most important functions:
+The pco.Camera class offers the following methods:
+• __init__() Opens and initializes a camera with its default configuration.
+• __exit__() Closes the camera and cleans up everything (e.g. end of with-statement).
+• close() Closes the camera and cleans up everything.
+• default_configuration() Set default configuration to the camera.
+• configureHWIO_*_***() Configure the HWIO channels (1-4)
+• auto_exposure_on(), auto_exposure_off() Switch auto exposure on/off
+• configure_auto_exposure() Set the parameters for auto exposure calculations
+• record() Initialize and start the recording of images.
+• stop() Stop the current recording.
+• wait_for_first_image() Wait until the first image has been recorded.
+• wait_for_new_image() Wait until a new image has been recorded.
+• get_convert_control() Get current color convert settings.
+• set_convert_control() Set new color convert settings.
+• load_lut() Set the lut file for the convert control setting.
+• adapt_white_balance() Do a white-balance according to a transferred image.
+• image() Read a recorded image as numpy array.
+• images() Read a series of recorded images as a list of numpy arrays.
+• image_average() Read an averaged image (averaged over all recorded images) as numpy
+array.
+• switch_to_camram() Set camram segment for read via image functions.
+• set_camram_allocation() Set allocation distribution of camram segments.
+The pco.Camera class has the following properties:
+• camera_name get the camera name.
+• camera_serial get the serial number of the camera.
+• interface get the interface of the camera.
+• is_recording get a flag to indicate if the camera is currently recording.
+• is_color get a flag to indicate if the camera is a color camera.
+• recorded_image_count get the number of currently recorded images.
+• configuration get/set the camera configuration.
+• description get the (static) camera description parameters.
+• exposure_time get/set the exposure time (in seconds).
+
+pco.python user manual 2.4.1
+
+9
+
+pco.python
+
+Chapter 2
+
+• delay_time get/set the delay time (in seconds).
+• has_ram get flag that indicate camram support of the camera.
+• camram_segment get segment number of active segment.
+• camram_max_images get number of images that can be stored in the active segment.
+• camram_num_images get number of images that are available in the active segment.
+The pco.Camera class holds the following objects:
+• sdk offers direct access to all underlying functions of the pco.sdk.
+• rec offers direct access to all underlying functions of the pco.recorder.
+• conv offers direct access to all underlying functions of the pco.convert according to the
+selected data_format.
+
+2.1 Methods
+This section describes all methods offered by the pco.Camera class.
+
+2.1.1 __init__
+Description
+
+Opens and initializes the camera.
+Optionally you can specify either which interface you want to look at or the serial number of the
+camera you want to open or both.
+Do not call this explicitly, this function is called automatically when a camera object is created.
+Either directly cam = pco.Camera() or by the with statement.
+with pco.Camera() as cam:
+# do some stuff
+
+Note for
+windows
+Prototype
+
+Parameter
+
+If you specify a serial number to be opened, we recommend to also specify the interface as this
+reduces the time for the function call.
+def __init__(self,
+interface=None,
+serial=None
+):
+
+Name
+interface
+serial
+
+pco.python user manual 2.4.1
+
+Description
+Specific interface to search for cameras. If None, search
+on all interfaces.
+Search for the camera with this specific serial number. If
+None, search for any camera.
+
+10
+
+pco.python
+
+Note
+
+Chapter 2
+
+Available interfaces are:
+"FireWire",
+"Camera Link MTX",
+"GenICam",
+"Camera Link NAT",
+"GigE",
+"USB 2.0",
+"Camera Link ME4",
+"USB 3.0",
+"CLHS"
+
+2.1.2 __exit__
+Description
+
+Closes the activated camera and releases the blocked ressources.
+Do not call this explicitly, this function is called automatically when a camera object is destroyed.
+Either directly cam.close() or by the with statement.
+with pco.Camera() as cam:
+# do some stuff
+
+Prototype
+
+def __exit__(self, exc_type, exc_value, exc_traceback):
+
+2.1.3 close
+Description
+
+Closes the activated camera and releases the blocked ressources. This function must be called
+before the application is terminated. Otherwise, the resources remain occupied.
+This function is called automatically if the camera object was released by the with statement. An
+explicit call to close() is no longer necessary.
+with pco.Camera() as cam:
+# do some stuff
+
+Prototype
+
+def close(self):
+
+2.1.4 default_configuration
+Description
+
+(Re)set the camera to its default configuration.
+
+Prototype
+
+def default_configuration(self):
+
+pco.python user manual 2.4.1
+
+11
+
+pco.python
+
+Chapter 2
+
+2.1.5 configureHWIO_1_exposureTrigger
+Description
+
+Configure the HWIO connector 1.
+This connector is used for the exposure trigger signal input.
+
+Prototype
+
+Parameter
+
+def configureHWIO_1_exposureTrigger(self
+on,
+edgePolarity
+);
+
+Name
+on
+edgePolarity
+
+Description
+Flag if the HWIO connector should be enabled or disabled
+Polarity the connector should react on (valid are ”rising
+edge” and ”falling edge”)
+
+2.1.6 configureHWIO_2_acquireEnable
+Description
+
+Configure the HWIO connector 2.
+This connector is used for the acquire enable signal input.
+
+Prototype
+
+Parameter
+
+def configureHWIO_2_acquireEnable(self
+on,
+polarity
+);
+
+Name
+on
+polarity
+
+pco.python user manual 2.4.1
+
+Description
+Flag if the HWIO connector should be enabled or disabled
+Polarity the connector should have (valid are ”high
+level” and ”low level”)
+
+12
+
+pco.python
+
+Chapter 2
+
+2.1.7 configureHWIO_3_statusBusy
+Description
+
+Configure the HWIO connector 3.
+This connector is typically used for the status busy output of the camera. Depending on the
+camera it can also be configured to output different kind of signals, which can be selected by
+the signal_type parameter.
+
+Prototype
+
+Parameter
+
+def configureHWIO_3_statusBusy(self,
+on,
+polarity,
+signal_type
+);
+
+Name
+on
+polarity
+signal_type
+
+Return value
+
+Note
+
+Name
+signal_type_valid
+
+Description
+Flag if the HWIO connector should be enabled or disabled
+Polarity the connector should have (valid are ”high
+level” and ”low level”)
+Type of the signal the connector should have (valid are
+”status busy”, ”status line”, ”status armed”)
+
+Description
+Boolean flag if the signal_type that was selected is valid
+for the camera.
+
+Even if you select a signal_type that is not valid, i.e. the function returns false, the on and
+polarity parameters are set anyway.
+
+pco.python user manual 2.4.1
+
+13
+
+pco.python
+
+Chapter 2
+
+2.1.8 configureHWIO_4_statusExpos
+Description
+
+Configure the HWIO connector 4.
+This connector is typically used for the status exposure output of the camera. Depending on the
+camera it can also be configured to output different kind of signals, selected by the signal_type
+parameter. In some cases, different timing modes for the exposure output signal can be selected
+by the signal_timing parameter.
+
+Prototype
+
+Parameter
+
+def configureHWIO_4_statusExpos(self,
+on,
+polarity,
+signal_type,
+signal_timing = None
+);
+
+Name
+on
+polarity
+signal_type
+signal_timing
+
+Return value
+
+Note
+
+Name
+signal_type_valid
+
+Description
+Flag if the HWIO connector should be enabled or disabled
+Polarity the connector should have (valid are ”high
+level” and ”low level”)
+Type of the signal the connector should have (valid are
+”status expos”, ”status line”, ”status armed”)
+Timing of exposure output signal (valid are ”first line
+”, ”global”, ”last line”, ”all lines”) Only valid for
+Rolling Shutter cameras and signal_type ”status
+expos” (default is None, i.e. will not be set)
+
+Description
+Boolean flag if the signal_type that was selected is valid
+for the camera.
+
+Even if you select a signal_type that is not valid, i.e. the function returns false, the on and
+polarity parameters are set anyway.
+
+pco.python user manual 2.4.1
+
+14
+
+pco.python
+
+Chapter 2
+
+2.1.9 configure_auto_exposure
+Description
+
+Set the auto exposure parameters.
+This does not activate or deactivate the auto exposure functionality.
+For this please use auto_exposure_on() and auto_exposure_off().
+
+Note
+Prototype
+
+Parameter
+
+While auto_exposure_on() and auto_exposure_off() can be called also during record, this
+function can only be called when recording is off.
+def configure_auto_exposure(self,
+region_type,
+min_exposure_s,
+max_exposure_s);
+
+Name
+region_type
+min_exposure_s
+max_exposure_s
+
+Note
+
+Description
+Image region type that should be used for auto exposure
+computation (see below).
+Minimum exposure value that can be used for auto
+exposure
+Maximum exposure value that can be used for auto
+exposure
+
+There are 4 different types of regions available (default is 'balanced')
+'balanced'
+'center_based'
+'corner_based'
+'full'
+The size of the pixel clusters is fixed, but depends on the overall image size and is treated separately
+for width and height:
+• For width/height >= 1300 the cluster size is 100
+• For 1300 > width/height >= 650 the cluster size is 50
+• For 650 > width/height >= 325 the cluster size is 25
+• For width/height < 325 the cluster size equal to width/height
+
+balanced
+
+Measurement fields positioned centrally and in all corners
+
+pco.python user manual 2.4.1
+
+15
+
+pco.python
+
+center_based
+
+Measurement fields positioned centrally.
+
+corner_based
+
+Measurement fields positioned in all four corners.
+
+full
+
+Chapter 2
+
+Measurement fields across the image.
+
+2.1.10 auto_exposure_on
+Description
+
+Activate the auto exposure feature.
+This will use the currently set configuration for auto exposure.
+To set the auto exposure mode parameters please use configure_auto_exposure().
+
+Prototype
+
+def auto_exposure_on(self);
+
+pco.python user manual 2.4.1
+
+16
+
+pco.python
+
+Chapter 2
+
+2.1.11 auto_exposure_off
+Description
+
+Deactivate the auto exposure feature.
+
+Prototype
+
+def auto_exposure_off(self);
+
+2.1.12 record
+Description
+
+Prototype
+
+Parameter
+
+Creates, configures, and starts a new recorder instance. The entire camera configuration must
+be set before calling record(). The properties exposure_time and delay_time are the only
+exception. These properties have no effect on the recorder object and can be called up during the
+recording.
+def record(self,
+number_of_images=1,
+mode="sequence",
+file_path=None):
+
+Name
+number_of_images
+
+mode
+file_path
+
+pco.python user manual 2.4.1
+
+Description
+Sets the number of images allocated in the driver. The
+RAM or disk (depending on the mode) of the PC limits the
+maximum value.
+Defines the recording mode for this record (see 1.3)
+Path where the image file(s) should be stored (only for
+modes who directly save to file, see 1.3).
+
+17
+
+pco.python
+
+Chapter 2
+
+2.1.13 stop
+Description
+
+Stops the current recording.
+In 'ring buffer' and 'fifo' mode, this function must be called by the user. In 'sequence
+' and 'sequence non blocking' mode, this function is automatically called up when the
+number_of_images is reached.
+For blocking recorder modes (see 1.3), the recording is automatically stopped when the required
+number of images is reached. In this case stop() is not needed.
+
+Prototype
+
+def stop(self):
+
+2.1.14 wait_for_first_image
+Description
+
+Wait until the first image has been recorded and is available.
+In recorder mode 'sequence non blocking', 'ring buffer'. and 'fifo', the function
+record() returns immediately. Therefore, this function can be used to wait for images from the
+camera before calling
+image(), images(), or image_average().
+
+Prototype
+
+Parameter
+
+def wait_for_first_image(self,
+delay=True,
+timeout=None):
+
+Name
+delay
+timeout
+
+Description
+Flag if a small delay should be used in the waiting loop
+(typically recommended to reduce CPU load).
+If not None, the waiting loop will be aborted if no image
+was recorded during timeout seconds.
+
+2.1.15 wait_for_new_image
+Description
+Prototype
+
+Parameter
+
+Wait until a new image has been recorded and is available (i.e. an image that has not been read
+yet).
+def wait_for_new_image(self,
+delay=True,
+timeout=None):
+
+Name
+delay
+timeout
+
+pco.python user manual 2.4.1
+
+Description
+Flag if a small delay should be used in the waiting loop
+(typically recommended to reduce CPU load).
+If not None, the waiting loop will be aborted if no image
+was recorded during timeout seconds.
+
+18
+
+pco.python
+
+Chapter 2
+
+2.1.16 get_convert_control
+Description
+Prototype
+
+Parameter
+
+Return value
+
+Get the current convert control settings for the specified data format.
+def get_convert_control(self,
+data_format):
+
+Name
+data_format
+
+Description
+Data format for which the convert settings should be
+queried.
+
+Datatype
+dict
+
+Description
+dictionary containing the current convert settings for the
+specified data format.
+
+2.1.17 set_convert_control
+Description
+Prototype
+
+Set convert control settings for the specified data format.
+def set_convert_control(self,
+data_format,
+convert_ctrl):
+
+Parameter
+
+Name
+data_format
+convert_ctrl
+
+Dict Keys
+
+The available keys for convert_ctrl vary according to camera properties and image format.
+Cameras with color sensor support conversion control for its Bayer pattern, non-colored must
+provide a LUT file for assigning colors to the monochromic image data.
+Key
+”sharpen”: <bool>
+”adaptive_sharpen”: <bool>
+”flip_vertical”: <bool>
+”auto_minmax”: <bool>
+”add_conv_flags”: <int>
+”min_limit”: <int>
+”max_limit”: <int>
+”gamma”: <double>
+”contrast”: <int>
+”color_temperature”: <int>
+”color_saturation”: <int>
+
+Description
+Data format for which the convert settings should be set.
+Dictionary of convert control settings that should be set.
+
+Supported data formats
+"Mono8", "BGR8", "BGR16"
+"Mono8", "BGR8", "BGR16"
+"Mono8", "BGR8", "BGR16"
+"Mono8", "BGR8", "BGR16"
+"Mono8", "BGR8", "BGR16"
+"Mono8", "BGR8", "BGR16"
+"Mono8", "BGR8", "BGR16"
+"Mono8", "BGR8", "BGR16"
+"Mono8", "BGR8", "BGR16"
+"BGR8", "BGR16"
+"BGR8", "BGR16"
+Continued on next page
+
+pco.python user manual 2.4.1
+
+19
+
+pco.python
+
+Chapter 2
+
+Continued from previous page
+Key
+”color_vibrance”: <int>
+”color_tint”: <int>
+”lut_file”: <file_path>
+
+Supported data formats
+"BGR8", "BGR16"
+"BGR8", "BGR16"
+"BGR8", for non-colored cameras
+
+2.1.18 load_lut
+Description
+
+Set the lut file for the convert control settings.
+This is just a convenience function, the lut file could also be set using set_convert_control
+(see: 2.1.17).
+
+Prototype
+
+Parameter
+
+def load_lut(self,
+data_format,
+lut_file):
+
+Name
+data_format
+lut_file
+
+Description
+Data format for which the lut file should be set.
+Actual lut file path to be set.
+
+2.1.19 adapt_white_balance
+Description
+Prototype
+
+Parameter
+
+Do a white-balance according to a transferred image.
+def adapt_white_balance(self,
+image,
+data_format,
+roi);
+
+Datatype
+image
+data_format
+roi
+
+pco.python user manual 2.4.1
+
+Description
+Image that should be used for white-balance computation.
+Data format for which the white balance values should be
+set.
+If not None, use only the specified ROI for white-balance
+computation.
+
+20
+
+pco.python
+
+Chapter 2
+
+2.1.20 image
+Description
+Prototype
+
+Parameter
+
+Get a recorded image in the given format. The type of the image is a numpy.ndarray. This array
+is shaped depending on the resolution and ROI of the image.
+def image(self,
+image_index=0,
+roi=None,
+data_format="Undefined",
+comp_params=None):
+
+Name
+image_index
+
+roi
+data_format
+comp_params
+
+Return value
+
+Dict Keys
+
+Datatype
+(numpy.ndarray, dict)
+
+Description
+Index of the image that should be queried, use PCO_RECORDER_LATEST_IMAGE for latest image (for recorder
+modes fifo/fifo_dpcore always use 0 (see 1.3)).
+Soft ROI to be applied, i.e. get only the ROI portion of the
+image.
+Data format the image should have (see 1.4).
+Dictionary containing the compression parameters, not
+implemented yet.
+
+Description
+Tuple of image data as numpy.ndarray and metadata as
+dictionary.
+
+The available keys for meta can vary according to camera configuration. However, "data format
+" and "recorder image number" are always available.
+Key
+"data format": <str>
+"recorder image number: <int>
+"timestamp": <dict>
+
+”version”: metadata: <int>
+”exposure time”: <int>
+”framerate”: metadata: <float>
+”sensor temperature”: <int>
+”pixel clock”: <int>
+”conversion factor”: <int>
+”serial number”: <int>
+”camera type”: <int>
+”bit resolution”: <int>
+
+pco.python user manual 2.4.1
+
+Meta data
+"Mono8", "Mono16", "BGR8", "BGRA8", "
+BGR16", "CompressedMono8"
+from pco.recorder
+{"image counter": <int>, "year": <int>, "
+month": <int>, "day": <int>, "hour": <int
+>, "minute": <int>, "second": <float>, "
+status": <int>}
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+in Hz
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+Continued on next page
+
+21
+
+pco.python
+
+Chapter 2
+
+Continued from previous page
+Key
+”sync status”: <int>
+”dark offset”: <int>
+”trigger mode”: <int>
+”double image mode: <int>
+”camera sync mode: <int>
+”image type”: <int>
+”color pattern”: <int>
+”image size”: <int>
+”binning”: <int>
+”camera subtype”: <int>
+”event number”: <int>
+”image size offset: <int>
+”readout mode: <int>
+”timestamp bcd”: <dict>
+
+Example
+
+Meta data
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+from PCO_METADATA_STRUCT
+{”image counter”: <int>, ”year”: <int>, ”month”: <int>,
+”day”: <int>, ”hour”: <int>, ”minute”: <int>, ”second”:
+<float>, ”status”: <int> }
+
+>>> cam.record(number_of_images=1, mode='sequence')
+>>> image, meta = cam.image()
+>>> type(image)
+numpy.ndarray
+>>> image.shape
+(2160, 2560)
+>>> image, metadata = cam.image(roi=(1, 1, 300, 300))
+>>> image.shape
+(300, 300)
+
+pco.python user manual 2.4.1
+
+22
+
+pco.python
+
+Chapter 2
+
+2.1.21 images
+Description
+
+Get a series of images in the given format as list of numpy arrays.
+The positions of the images to query are defined by a start index and a block size. If this block
+size is None, all images, beginning with the given start index, are read
+
+Prototype
+
+Parameter
+
+def images(self,
+roi=None,
+start_idx=0,
+blocksize=None,
+data_format="Undefined",
+comp_params=None):
+
+Name
+roi
+start_idx
+blocksize
+data_format
+comp_params
+
+Return value
+
+Example
+
+Datatype
+(list(numpy.ndarray),
+list(dict))
+
+Description
+Soft ROI to be applied, i.e. get only the ROI portion of the
+images.
+Index of the first image that should be queried.
+Number of images that should be copied (if None, all
+recorded images, beginning at start_idx, are copied).
+Data format the images should have (see 1.4).
+Dictionary containing the compression parameters, not
+implemented yet.
+
+Description
+Tuple of list of images as numpy.ndarray and list of
+metadata as dictionary.
+
+>>> cam.record(number_of_images=20, mode='sequence')
+>>> images, metadatas = cam.images()
+>>> len(images)
+20
+>>> for image in images:
+...
+print('Mean: {:7.2f} DN'.format(image.mean()))
+...
+Mean: 2147.64 DN
+Mean: 2144.61 DN
+...
+>>> images = cam.images(roi=(1, 1, 300, 300))
+>>> images[0].shape
+(300, 300)
+
+pco.python user manual 2.4.1
+
+23
+
+pco.python
+
+Chapter 2
+
+2.1.22 image_average
+Description
+Prototype
+
+Parameter
+
+Return value
+
+Example
+
+Get an averaged image, averaged over all recorded images in the given format. The type of the
+image is a numpy.ndarray.
+def image_average(self,
+roi=None,
+data_format="Undefined"):
+
+Name
+roi
+data_format
+
+Description
+Soft ROI to be applied, i.e. get only the ROI portion of the
+image.
+Data format the image should have (see 1.4).
+
+Datatype
+numpy.ndarray
+
+Description
+Image data as numpy.ndarray.
+
+>>> cam.record(number_of_images=100, mode='sequence')
+>>> avg = cam.image_average()
+>>> avg = cam.image_average(roi=(1, 1, 300, 300))
+
+pco.python user manual 2.4.1
+
+24
+
+pco.python
+
+Chapter 2
+
+2.1.23 switch_to_camram
+Description
+Prototype
+
+Parameter
+
+Example
+
+Sets camram segment and prepare internal recorder for reading images from camera-internal
+memory.
+def switch_to_camram(self,
+segment=None):
+
+Name
+segment
+
+Description
+Segment number for image readout. Optional parameter.
+
+>>> cam.switch_to_camram(1)
+>>> if camram_num_images > 0:
+>>>
+img, meta = image(0)
+
+2.1.24 set_camram_allocation
+Description
+
+Prototype
+
+Set allocation distribution of camram segments.
+Maximum number of segments is 4. Accumulated sum of parameter values must not be greater
+than 100.
+def set_camram_allocation(self,
+percents):
+
+Parameter
+
+Example
+
+Name
+percents
+
+Description
+List of numbers that represent percentages for segment size distribution. Length:
+1 <= len( ) <= 4
+
+>>> cam.set_camram_allocation([70, 20])
+# or
+>>> cam.set_camram_allocation([0.25, 0.25, 0.25, 0.25])
+
+pco.python user manual 2.4.1
+
+25
+
+pco.python
+
+Chapter 2
+
+2.2 Properties
+This section describes all variables offered by the pco.Camera class.
+
+2.2.1 camera_name
+The camera_name property gets the name of the camera as string.
+This is a readonly property.
+
+2.2.2 camera_serial
+The camera_serial property gets the serial number of the camera as number.
+This is a readonly property.
+
+2.2.3 interface
+The interface property gets the interface of the camera as string.
+This is a readonly property.
+
+2.2.4 raw_format
+The raw_format property gets the current raw format of the camera as string.
+This is a readonly property.
+
+2.2.5 is_recording
+The is_recording property is flag to check if the camera is currently recording.
+This is a readonly property.
+
+2.2.6 is_color
+The is_color property is a flag to check if the camera is a color camera.
+This is a readonly property.
+
+2.2.7 recorded_image_count
+The recorded_image_count property gets the count of currently recorded images.
+This is a readonly property.
+NOTE
+
+For recorder modes fifo and fifo_dpcore (see 1.3) this represents the current fill level of the fifo
+buffer, not the overall number of recorded images. So here it would be enough to check for if
+cam.recorded_image_count > 0 : to see if a new image is available.
+
+pco.python user manual 2.4.1
+
+26
+
+pco.python
+
+Chapter 2
+
+2.2.8 has_ram
+Get flag indicating whether camera-internal memory for recording with camram is available
+
+2.2.9 camram_segment
+Get segment number of active camram segment
+
+2.2.10 camram_max_images
+Get number of images that can be stored in the active camram segment
+
+2.2.11 camram_num_images
+Get number of images that are available in the active camram segment
+
+2.2.12 exposure_time
+Get/Set the exposure time [s] of the camera
+
+2.2.13 delay_time
+Get/Set the delay time [s] of the camera
+
+2.2.14 description
+The description property gets the (static) camera description parameters as dictionary with the
+following keys:
+This is a readonly property.
+Datatype
+<integer>
+<string>
+<integer>
+<string>
+<float>
+
+Name
+serial
+type
+sub type
+interface type
+min exposure time
+
+<float>
+
+max exposure time
+
+<float>
+
+min exposure step
+
+<float>
+<float>
+<float>
+
+min delay time
+max delay time
+min delay step
+
+pco.python user manual 2.4.1
+
+Description
+Serial number of the camera
+Sensor type
+Sensor sub type
+Interface type
+Minimal possible exposure time
+[s]
+Maximal possible exposure time
+[s]
+Minimal possible exposure step
+[s]
+Minimal possible delay time [s]
+Maximal possible delay time [s]
+Minimal possible delay step [s]
+Continued on next page
+
+27
+
+pco.python
+
+Chapter 2
+
+Datatype
+<integer>
+
+Name
+min width
+
+<integer>
+
+min height
+
+<integer>
+
+max width
+
+<integer>
+
+max height
+
+<tuple[int, int]>
+
+roi steps
+
+<bool>
+
+roi is horz symmetric
+
+<bool>
+
+roi is vert symmetric
+
+<integer>
+<bool>
+
+bit resolution
+has timestamp
+
+<bool>
+
+has ascii-only timestamp
+
+<bool>
+
+has trigger extexpctrl
+
+<list[integer]>
+
+pixelrates
+
+<bool>
+
+has trigger extexpctrl
+
+<bool>
+
+has acquire
+
+<bool>
+
+has extern acquire
+
+<bool>
+
+has metadata
+
+<bool>
+
+has ram
+
+<list[integer]>
+
+binning horz vec
+
+<list[integer]>
+
+binning vert vec
+
+<bool>
+
+has average binning
+
+<list[string]>
+
+supported pixel formats
+
+pco.python user manual 2.4.1
+
+Continued from previous page
+Description
+Minimal possible image width
+(hardware ROI)
+Minimal possible image height
+(hardware ROI)
+Maximal possible image width
+(hardware ROI)
+Maximal possible image height
+(hardware ROI)
+Hardware ROI stepping as tuple
+of (horz, vert)
+Flag if hardware ROI has to be
+horizontally symmetric (i.e.
+if
+x0 is increased, x1 has to be
+decreased by the same value)
+Flag if hardware ROI has to
+be vertically symmetric (i.e. if
+y0 is increased, y1 has to be
+decreased by the same value)
+Bit-resolution of the sensor
+Flag if camera supports the
+timestamp setting
+Flag if camera supports setting
+the timestamp to ascii-only
+Flag if camera supports external
+exposure controls
+List containing all possible
+pixelrate frequencies (index 0 is
+default)
+Flag if camera supports trigger
+mode external exposure control
+Flag if camera supports the
+acquire mode setting
+Flag if camera supports the
+external acquire setting
+Flag if metadata can be activated
+for the camera
+Flag if camera has internal
+memory
+List containing all possible
+horizontal binning values
+List containing all possible
+vertical binning values
+Flag if camera supports average
+binning
+List containing all possible pixel
+formats
+
+28
+
+pco.python
+
+Chapter 2
+
+2.2.15 configuration
+Get/Set the current configuration of the camera. The parameters are stored in a dictionary with
+the following keys:
+Datatype
+<float>
+<float>
+<tuple[int, int, int, int]>
+
+Key
+exposure time
+delay time
+roi
+
+<string>
+<integer>
+<string>
+<string>
+<string>
+<string>
+<tuple[int, int, str]>
+
+timestamp
+pixel rate
+trigger
+acquire
+metadata
+noise filter
+binning
+
+<tuple[str, int, int]>
+
+auto exposure
+
+<string>
+
+pixel format
+
+Description
+Exposure time [s]
+Delay time [s]
+Hardware ROI as tuple of (x0, y0,
+x1, y1)
+Timestamp mode
+Pixelrate
+Trigger mode
+Acquire mode
+Metadata mode
+Noise filter mode
+Binning setting as tuple of (horz,
+vert, mode)
+Auto-Exposure setting as tuple of
+(region-type, min exposure, max
+exposure), see 2.1.9 for detailed
+explanation of the parameters
+Pixel format
+
+The values of the default configuration is shown in the following example.
+
+config = cam.configuration
+...
+cam.configuration = {'exposure time': 10e-3,
+'delay time': 0,
+'roi': (1, 1, 512, 512),
+'timestamp': 'ascii',
+'pixel rate': 100_000_000,
+'trigger': 'auto sequence',
+'acquire': 'auto',
+'noise filter': 'on',
+'metadata': 'on',
+'binning': (1, 1, "sum"),
+'auto exposure': ("balanced", 0.001, 0.1),
+'pixel format': '16'}
+The property can only be changed before the record() function is called. It is a dictionary
+with a certain number of entries. Not all possible elements need to be specified. The following
+sample code only changes the 'pixel rate' and does not affect any other elements of the
+configuration.
+
+pco.python user manual 2.4.1
+
+29
+
+pco.python
+
+Chapter 2
+
+with pco.Camera() as cam:
+cam.configuration = {'pixel rate': 286_000_000}
+cam.record()
+...
+
+pco.python user manual 2.4.1
+
+30
+
+pco.python
+
+Chapter 2
+
+2.3 Objects
+This section describes all objects offered by the pco.Camera class.
+
+2.3.1 sdk
+The object sdk allows direct access to all underlying functions of the pco.sdk library.
+>>> cam.sdk.get_temperature()
+{'sensor temperature': 7.0, 'camera temperature': 38.2, 'power ←temperature': 36.7}
+All return values from sdk functions are dictionaries. Not all camera settings are covered by the
+Camera class. Special settings have to be set directly by calling the respective sdk function.
+
+2.3.2 rec
+The object rec offers direct access to all underlying functions of the pco.recorder library.
+It is not necessary to call a recorder class method directly. All functions are fully covered by the
+methods of the Camera class.
+
+2.3.3 conv
+The object conv is a dictionary of convert objects to offer direct access to all underlying functions
+of the pco.convert library.
+Valid dictionary keys are:
+• Mono8: To access the pco.convert object for monochrome color conversion
+• BGR8: To access the pco.convert object for color conversion
+• BGR16: To access the pco.convert object for 48bit color conversion (color cameras only)
+It is not be necessary to call a conv class method directly. All functions are fully covered by the
+methods of the Camera class.
+
+pco.python user manual 2.4.1
+
+31
+
+pco.python
+
+Chapter 2
+
+2.4 XCite
+2.4.1 __init__
+Description
+
+Open and initializes the XCite connection. Optionally you can specify either which interface you
+want to look at or the name of the XCite device you want to open or both.
+Do not call this explicitly, this function is called automatically when a XCite object is created. Either
+directly xcite = pco.XCite() or by the with statement.
+with pco.XCite() as xcite:
+# do some stuff
+
+Prototype
+
+Parameter
+
+def __init__(self, xcite_type="Any", port=""):
+
+Name
+xcite_type
+port
+
+Description
+Specify which XCite device to find.
+Specific interface to search the XCite device.
+
+2.4.2 __exit__
+Description
+
+Close any active XCite connection and releases the blocked ressources.
+Do not call this explicitly, this function is called automatically when a xcite object is destroyed.
+Either directly xcite.close() or by the with statement.
+with pco.XCite() as xcite:
+# do some stuff
+
+Prototype
+
+def __exit__(self, exc_type, exc_value, exc_traceback):
+
+2.4.3 close
+Description
+
+Close any active XCite connection and releases the blocked ressources. This function must be
+called before the application is terminated. Otherwise, the resources remain occupied.
+This function is called automatically if the xcite object was released by the with statement. An
+explicit call to close() is no longer necessary.
+with pco.XCite() as cam:
+# do some stuff
+
+Prototype
+
+def close(self):
+
+pco.python user manual 2.4.1
+
+32
+
+pco.python
+
+Chapter 2
+
+2.4.4 default_configuration
+Description
+Prototype
+
+Reset the configuration of the xcite device to the default values, turns all lights off.
+def default_configuration(self):
+
+2.4.5 switchOn
+Description
+
+Switch the configured lights on
+
+Prototype
+
+def switchOn(self):
+
+2.4.6 switchOff
+Description
+Prototype
+
+Switch all lights off
+def switchOff(self):
+
+2.4.7 Properties
+This section describes all variables offered by the pco.XCite class.
+2.4.7.1 configuration
+Get/Set the current configuration of the xcite. The parameters are stored in a dictionary with the
+following keys:
+Datatype
+<dict[integer, integer]>
+
+Name
+<wavelength as integer>
+
+Description
+”intensity”: <int>, ”led
+state”: bool
+
+2.4.7.2 description
+The description property gets the (static) xcite description parameters as dictionary with the following
+keys:
+This is a readonly property.
+Datatype
+<integer>
+<string>
+<string>
+<dict>
+<dict>
+
+pco.python user manual 2.4.1
+
+Name
+serial
+name
+com port
+wavelength exclusivity
+wavelength intensity limits
+
+Description
+Serial number of the xcite
+XCite name
+Com port as a string
+<wavelength as integer>: <int>
+<wavelength as integer>:
+(<int>,
+<int>)
+Minimal/maximum
+possible
+intensities[%]
+
+33
+
+pco.python
+
+Chapter 2
+
+2.4.8 Objects
+This section describes all objects offered by the pco.XCite class.
+2.4.8.1 xcite
+The object xcite allows direct access to all underlying functions of the etc.xcite library. It is
+normally not necessary to call a xcite method directly. All functions are covered by the methods
+of the XCite class.
+
+pco.python user manual 2.4.1
+
+34
+
+pco.python
+
+Chapter 3
+
+3 About Excelitas PCO
+Pioneering in Cameras and Optoelectronics (PCO) has been our shared philosophy since our
+establishment in 1987. Starting with image-intensified cameras, followed by the co-invention of
+the groundbreaking sCMOS sensor technology, PCO greatly surpassed the imaging performance
+standards of the day. Acquired by Excelitas in 2021, our PCO camera portfolio continues to forge
+ahead as a leader in digital imaging innovation across diverse applications such as scientific and
+industrial research, automotive testing, quality control, and metrology.
+With sophisticated mechanical design, extensive software support, and a broad range of accessories,
+we deliver adaptable solutions for all demands. This adaptability extends to tailor-made firmware
+and custom image sensors, which allow us to develop highly specialized solutions for all our
+customers. PCO represents a world-renowned brand of high-performance camera systems that
+complement Excelitas’ expansive range of illumination, optical, and sensor technologies and extend
+the bounds of our end-to-end photonic solutions capabilities.
+Our comprehensive camera portfolio covers the entire spectrum - from deep ultraviolet (DUV) to
+shortwave infrared (SWIR), from long exposure to high-speed, from line scan to high-resolution
+area scan. Our camera systems are controlled and processed through an intuitive and powerful
+software suite addressing an extensive range of platforms and architectures.
+
+pco.python user manual 2.4.1
+
+35
+
+address:
+
+Excelitas PCO GmbH
+Donaupark 11
+93309 Kelheim, Germany
+
+phone:
+
+(+49) 9441-2005-0
+(+1) 866-662-6653
+(+86) 0512-6763-4643
+
+mail:
+
+pco@excelitas.com
+
+web:
+
+www.excelitas.com/pco
+
+excelitas.com
+
+
