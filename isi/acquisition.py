@@ -454,6 +454,26 @@ class StimulusPresenter:
 
         GL.glBindVertexArray(0)
 
+    def _ensure_gl_ready(self):
+        """Ensure GL state is ready for rendering (called once, state kept bound)."""
+        if hasattr(self, '_gl_ready') and self._gl_ready:
+            return
+
+        GL.glClearColor(0.0, 0.0, 0.0, 1.0)
+        GL.glUseProgram(self.shader_program)
+        GL.glActiveTexture(GL.GL_TEXTURE0)
+        GL.glBindTexture(GL.GL_TEXTURE_2D, self.texture)
+        GL.glUniform1i(self.uniform_texture, 0)
+        GL.glBindVertexArray(self.vao)
+
+        # Set texture parameters once
+        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_LINEAR)
+        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_LINEAR)
+        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_S, GL.GL_CLAMP_TO_EDGE)
+        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_T, GL.GL_CLAMP_TO_EDGE)
+
+        self._gl_ready = True
+
     def _compile_shader(self, vertex_src, fragment_src):
         """Compile shader program."""
         vertex = GL.glCreateShader(GL.GL_VERTEX_SHADER)
@@ -488,19 +508,8 @@ class StimulusPresenter:
         num_frames = len(frames)
         timestamps = np.empty(num_frames, dtype=np.float64)
 
-        # Setup GL state ONCE
-        GL.glClearColor(0.0, 0.0, 0.0, 1.0)
-        GL.glUseProgram(self.shader_program)
-        GL.glActiveTexture(GL.GL_TEXTURE0)
-        GL.glBindTexture(GL.GL_TEXTURE_2D, self.texture)
-        GL.glUniform1i(self.uniform_texture, 0)
-        GL.glBindVertexArray(self.vao)
-
-        # Set texture parameters once
-        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MIN_FILTER, GL.GL_LINEAR)
-        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_MAG_FILTER, GL.GL_LINEAR)
-        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_S, GL.GL_CLAMP_TO_EDGE)
-        GL.glTexParameteri(GL.GL_TEXTURE_2D, GL.GL_TEXTURE_WRAP_T, GL.GL_CLAMP_TO_EDGE)
+        # Ensure GL state is ready (only sets up once, keeps state bound)
+        self._ensure_gl_ready()
 
         # Get frame dimensions
         height, width = frames[0].shape
@@ -523,11 +532,11 @@ class StimulusPresenter:
             glfw.poll_events()
             timestamps[i] = time.perf_counter()
 
-        # Cleanup
-        GL.glBindVertexArray(0)
-        GL.glBindTexture(GL.GL_TEXTURE_2D, 0)
-        GL.glUseProgram(0)
+        # Show black frame at end of sweep to signal transition
+        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
+        glfw.swap_buffers(self.window)
 
+        # Don't unbind GL state - keep it ready for next sweep
         return timestamps
 
     def cleanup(self):
