@@ -248,9 +248,20 @@ class StimulusGenerator:
             self.width_px = int(params.monitor_width_px * params.scale_factor)
             self.height_px = int(params.monitor_height_px * params.scale_factor)
 
-        # Calculate checker size in pixels
-        pixels_per_cm = self.width_px / params.monitor_width_cm
-        self.pixels_per_deg = pixels_per_cm * params.monitor_distance_cm * np.tan(np.radians(1.0))
+        # Calculate pixels per degree using NATIVE monitor properties
+        # This ensures visual angles remain accurate regardless of output resolution
+        self.pixels_per_cm = params.monitor_width_px / params.monitor_width_cm
+        self.pixels_per_deg = self.pixels_per_cm * params.monitor_distance_cm * np.tan(np.radians(1.0))
+
+        # Store effective physical dimensions for this resolution
+        self.effective_width_cm = self.width_px / self.pixels_per_cm
+        self.effective_height_cm = self.height_px / self.pixels_per_cm
+
+        # Calculate field of view for effective window (SSoT for all FOV calculations)
+        self.fov_width_deg = 2 * np.degrees(np.arctan(self.effective_width_cm / (2 * params.monitor_distance_cm)))
+        self.fov_height_deg = 2 * np.degrees(np.arctan(self.effective_height_cm / (2 * params.monitor_distance_cm)))
+
+        # Calculate checker size and bar width in pixels
         self.checker_size_px = int(params.checker_size_deg * self.pixels_per_deg)
         self.bar_width_px = int(params.bar_width_deg * self.pixels_per_deg)
 
@@ -258,18 +269,20 @@ class StimulusGenerator:
         step_size_deg = params.drift_speed_deg_per_sec / params.display_fps
         self.step_size_px = step_size_deg * self.pixels_per_deg
 
-        # Determine sweep dimension
+        # Determine sweep dimension (use effective dimensions, not full monitor)
         if direction in ['LR', 'RL']:
             self.sweep_dimension_px = self.width_px
             self.sweep_direction = 'horizontal'
-            self.sweep_dimension_cm = params.monitor_width_cm
+            self.sweep_dimension_cm = self.effective_width_cm
         else:  # TB, BT
             self.sweep_dimension_px = self.height_px
             self.sweep_direction = 'vertical'
-            self.sweep_dimension_cm = params.monitor_height_cm
+            self.sweep_dimension_cm = self.effective_height_cm
 
         # Calculate total number of frames
-        self.num_frames = int(self.sweep_dimension_px / self.step_size_px)
+        # Sweep extends bar_width beyond visible area on each side for smooth entry/exit
+        sweep_range_px = self.sweep_dimension_px + self.bar_width_px
+        self.num_frames = int(sweep_range_px / self.step_size_px)
 
         # Counter-phase strobing: frames per half cycle (use rounding for best approximation)
         self.frames_per_half_cycle = round(params.display_fps / params.strobe_frequency_hz / 2)
@@ -282,8 +295,15 @@ class StimulusGenerator:
         # Pre-compute spherical projection mapping (ONCE - this is the expensive part!)
         self._compute_projection_mapping()
 
+        # Comprehensive logging of all calculated values (SSoT verification)
         logging.info(f"StimulusGenerator initialized for {direction}:")
-        logging.info(f"  {self.num_frames} frames, {self.width_px}x{self.height_px} px")
+        logging.info(f"  Resolution: {self.width_px}x{self.height_px} px")
+        logging.info(f"  Effective size: {self.effective_width_cm:.2f}x{self.effective_height_cm:.2f} cm")
+        logging.info(f"  FOV: {self.fov_width_deg:.2f}° x {self.fov_height_deg:.2f}°")
+        logging.info(f"  Pixels per cm: {self.pixels_per_cm:.2f}")
+        logging.info(f"  Pixels per degree: {self.pixels_per_deg:.2f}")
+        logging.info(f"  Step size: {self.step_size_px:.2f} px/frame")
+        logging.info(f"  Total frames: {self.num_frames}")
         logging.info(f"  GPU: {self.device.type == 'cuda'}")
 
     def _compute_projection_mapping(self):
@@ -294,9 +314,9 @@ class StimulusGenerator:
         Computes (azimuth, altitude) in spherical space for each pixel,
         then inverts to find which flat checkerboard pixel maps to each screen pixel.
         """
-        # Calculate screen field of view
-        screen_width_deg = 2 * np.degrees(np.arctan(self.params.monitor_width_cm / (2 * self.params.monitor_distance_cm)))
-        screen_height_deg = 2 * np.degrees(np.arctan(self.params.monitor_height_cm / (2 * self.params.monitor_distance_cm)))
+        # Use pre-calculated FOV from __init__ (SSoT)
+        screen_width_deg = self.fov_width_deg
+        screen_height_deg = self.fov_height_deg
 
         # Create pixel coordinate grids - use torch if GPU available
         if self.device.type == 'cuda':
@@ -308,9 +328,9 @@ class StimulusGenerator:
             X_degrees = (X_px - self.width_px / 2) * (screen_width_deg / self.width_px)
             Y_degrees = (Y_px - self.height_px / 2) * (screen_height_deg / self.height_px)
 
-            # Convert degrees to cm on screen using field of view mapping
-            y_screen_cm = X_degrees * (self.params.monitor_width_cm / screen_width_deg)
-            z_screen_cm = Y_degrees * (self.params.monitor_height_cm / screen_height_deg)
+            # Convert degrees to cm on screen using EFFECTIVE dimensions
+            y_screen_cm = X_degrees * (self.effective_width_cm / screen_width_deg)
+            z_screen_cm = Y_degrees * (self.effective_height_cm / screen_height_deg)
 
             # Create 3D Cartesian coordinates (x₀, y, z) per Marshel paper
             x0 = torch.full_like(y_screen_cm, self.params.monitor_distance_cm)
@@ -342,8 +362,9 @@ class StimulusGenerator:
             X_degrees = (X_px - self.width_px / 2) * (screen_width_deg / self.width_px)
             Y_degrees = (Y_px - self.height_px / 2) * (screen_height_deg / self.height_px)
 
-            y_screen_cm = X_degrees * (self.params.monitor_width_cm / screen_width_deg)
-            z_screen_cm = Y_degrees * (self.params.monitor_height_cm / screen_height_deg)
+            # Convert degrees to cm on screen using EFFECTIVE dimensions
+            y_screen_cm = X_degrees * (self.effective_width_cm / screen_width_deg)
+            z_screen_cm = Y_degrees * (self.effective_height_cm / screen_height_deg)
 
             x0 = np.full_like(y_screen_cm, self.params.monitor_distance_cm)
             y = y_screen_cm
@@ -376,8 +397,8 @@ class StimulusGenerator:
         # Calculate bar position
         bar_position_px = int(frame_idx * self.step_size_px)
 
-        # Calculate visual angle
-        position_cm = (bar_position_px / (self.width_px / self.params.monitor_width_cm)) - self.sweep_dimension_cm / 2
+        # Calculate visual angle (use corrected pixels_per_cm)
+        position_cm = (bar_position_px / self.pixels_per_cm) - self.sweep_dimension_cm / 2
         angle_deg = np.degrees(np.arctan2(position_cm, self.params.monitor_distance_cm))
 
         return angle_deg
@@ -403,14 +424,12 @@ class StimulusGenerator:
 
         # Adjust for starting position (bar should start off-screen)
         if self.direction in ['LR', 'RL']:
-            # For LR/RL: azimuth sweep
-            screen_width_deg = 2 * np.degrees(np.arctan(self.params.monitor_width_cm / (2 * self.params.monitor_distance_cm)))
-            start_position = -(screen_width_deg / 2) - self.params.bar_width_deg
+            # For LR/RL: azimuth sweep (use pre-calculated FOV - SSoT)
+            start_position = -(self.fov_width_deg / 2) - (self.params.bar_width_deg / 2)
             bar_angle = start_position + bar_position_deg
         else:
-            # For TB/BT: altitude sweep
-            screen_height_deg = 2 * np.degrees(np.arctan(self.params.monitor_height_cm / (2 * self.params.monitor_distance_cm)))
-            start_position = (screen_height_deg / 2) + self.params.bar_width_deg
+            # For TB/BT: altitude sweep (use pre-calculated FOV - SSoT)
+            start_position = (self.fov_height_deg / 2) + (self.params.bar_width_deg / 2)
             bar_angle = start_position - bar_position_deg
 
         # Determine if checkerboard polarity should be inverted (counter-phase strobing)
@@ -623,37 +642,37 @@ def main():
         height_px = int(params.monitor_height_px * scale_factor)
         logging.info(f"Using monitor resolution: {width_px}x{height_px}")
 
-    # Calculate pixels per degree for visual angle conversions
-    pixels_per_cm = width_px / params.monitor_width_cm
-    pixels_per_deg = pixels_per_cm * params.monitor_distance_cm * np.tan(np.radians(1.0))
-
-    step_size_deg = params.drift_speed_deg_per_sec / params.display_fps
-    step_size_px = step_size_deg * pixels_per_deg
-
-    # Calculate FOV
-    fov_horizontal = 2 * np.degrees(np.arctan(params.monitor_width_cm / (2 * params.monitor_distance_cm)))
-    fov_vertical = 2 * np.degrees(np.arctan(params.monitor_height_cm / (2 * params.monitor_distance_cm)))
-
+    # Create temporary generator to get calculated values (Single Source of Truth)
+    # All physics calculations are centralized in StimulusGenerator.__init__
     logging.info("")
-    logging.info("=== CALCULATED VALUES ===")
-    logging.info(f"Output resolution: {width_px}x{height_px} px")
+    logging.info("=== CALCULATED VALUES (from StimulusGenerator) ===")
+
+    temp_generator = StimulusGenerator(
+        params,
+        config['acquisition']['directions'][0],
+        use_gpu=torch.cuda.is_available(),
+        flip_horizontal=flip_horizontal,
+        width_px=width_px,
+        height_px=height_px
+    )
+
+    # Extract calculated values for logging and metadata
+    pixels_per_cm = temp_generator.pixels_per_cm
+    pixels_per_deg = temp_generator.pixels_per_deg
+    effective_width_cm = temp_generator.effective_width_cm
+    effective_height_cm = temp_generator.effective_height_cm
+    fov_horizontal = temp_generator.fov_width_deg
+    fov_vertical = temp_generator.fov_height_deg
+    step_size_px = temp_generator.step_size_px
+
+    logging.info(f"Pixels per cm: {pixels_per_cm:.2f}")
     logging.info(f"Pixels per degree: {pixels_per_deg:.2f}")
+    logging.info(f"Effective dimensions: {effective_width_cm:.2f}x{effective_height_cm:.2f} cm")
     logging.info(f"Field of view: {fov_horizontal:.1f}° x {fov_vertical:.1f}°")
-    logging.info(f"Step size: {step_size_deg:.3f}°/frame = {step_size_px:.2f} px/frame")
+    logging.info(f"Step size: {step_size_px:.2f} px/frame")
 
-    # Frame counts
-    frames_horizontal = int(width_px / step_size_px)
-    frames_vertical = int(height_px / step_size_px)
-    duration_horizontal = frames_horizontal / params.display_fps
-    duration_vertical = frames_vertical / params.display_fps
-
-    logging.info(f"Horizontal sweep: {frames_horizontal} frames ({duration_horizontal:.2f}s)")
-    logging.info(f"Vertical sweep: {frames_vertical} frames ({duration_vertical:.2f}s)")
-
-    # Strobe timing
-    frames_per_half_cycle = round(params.display_fps / params.strobe_frequency_hz / 2)
-    actual_strobe_hz = params.display_fps / (2 * frames_per_half_cycle)
-    logging.info(f"Strobe: {frames_per_half_cycle} frames/half-cycle = {actual_strobe_hz:.2f} Hz actual")
+    # Clean up temporary generator
+    del temp_generator
 
     # Output directory
     output_dir = Path("C:/Program Files/Kim-Neuroscience-Lab/KimLabISI/stimulus_library")
@@ -670,6 +689,15 @@ def main():
     # Generate all directions
     metadata = {
         'generation_params': asdict(params),
+        'resolution': {
+            'detected_monitor_width_px': params.monitor_width_px,
+            'detected_monitor_height_px': params.monitor_height_px,
+            'configured_width_px': explicit_width,
+            'configured_height_px': explicit_height,
+            'actual_output_width_px': width_px,
+            'actual_output_height_px': height_px,
+            'note': 'Frames are generated at actual_output resolution and must be displayed pixel-perfect (no scaling/stretching)'
+        },
         'directions': config['acquisition']['directions'],
         'total_frames': 0
     }

@@ -197,7 +197,7 @@ class StimulusPresenter:
 
     def present_sweep(self, frames: np.ndarray, allow_skip=True):
         """
-        Present pre-generated stimulus frames - identical to acquisition.py.
+        Present pre-generated stimulus frames.
 
         Args:
             frames: Pre-generated frames array (num_frames, height, width) uint8
@@ -210,6 +210,18 @@ class StimulusPresenter:
 
         # Ensure GL state is ready (only sets up once, keeps state bound)
         self._ensure_gl_ready()
+
+        # Validate window size only on first call
+        if not hasattr(self, '_size_validated'):
+            height, width = frames[0].shape
+            win_width, win_height = glfw.get_window_size(self.window)
+            if width != win_width or height != win_height:
+                raise RuntimeError(
+                    f"Frame size mismatch! Window: {win_width}x{win_height}, Frame: {width}x{height}. "
+                    f"Frames must match window size exactly (no scaling/stretching allowed). "
+                    f"Regenerate stimulus library at correct resolution."
+                )
+            self._size_validated = True
 
         # Get frame dimensions
         height, width = frames[0].shape
@@ -247,11 +259,6 @@ class StimulusPresenter:
 
         elapsed = time.perf_counter() - start_time
 
-        # Show black frame at end of sweep to signal transition
-        # This ensures clean visual between sweeps
-        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
-        glfw.swap_buffers(self.window)
-
         # Don't unbind GL state - keep it ready for next sweep
         return frames_displayed, was_skipped, elapsed
 
@@ -269,15 +276,6 @@ class StimulusPresenter:
             if glfw.get_key(self.window, glfw.KEY_ESCAPE) == glfw.PRESS:
                 return False
             time.sleep(0.01)
-        return True
-
-    def wait_for_key_release(self, key):
-        """Wait for a key to be released."""
-        while glfw.get_key(self.window, key) == glfw.PRESS:
-            glfw.poll_events()
-            if glfw.window_should_close(self.window):
-                return False
-            time.sleep(0.01)  # Don't spin too fast
         return True
 
     def is_running(self):
@@ -357,68 +355,64 @@ def main():
     )
 
     # Calculate expected timing
-    sample_frames = stimulus_library[directions[0]]
-    frames_per_direction = len(sample_frames)
     effective_fps = presenter.refresh_rate / swap_interval
-    duration_per_direction = frames_per_direction / effective_fps
-    total_directions = num_cycles * len(directions)
-    total_duration = total_directions * duration_per_direction
+    total_cycles = num_cycles * len(directions)
 
     logging.info("")
-    logging.info(f"Frames per direction: {frames_per_direction}")
-    logging.info(f"Duration per direction: {duration_per_direction:.1f}s @ {effective_fps:.1f} fps")
-    logging.info(f"Total: {total_directions} directions = {total_duration:.1f}s")
-    logging.info("")
-    logging.info("Press ESC to skip to next direction")
+    logging.info(f"Effective FPS: {effective_fps:.1f} fps")
+    logging.info(f"Total cycles: {total_cycles}")
     logging.info("=" * 80)
+
+    # Pre-warm GL pipeline by uploading a dummy frame
+    # This ensures first real frame has no initialization overhead
+    first_direction = directions[0]
+    dummy_frame = stimulus_library[first_direction][0]
+    presenter._ensure_gl_ready()
+    GL.glTexImage2D(
+        GL.GL_TEXTURE_2D, 0, GL.GL_R8,
+        dummy_frame.shape[1], dummy_frame.shape[0], 0,
+        GL.GL_RED, GL.GL_UNSIGNED_BYTE, np.ascontiguousarray(dummy_frame)
+    )
+    logging.info("GL pipeline pre-warmed")
 
     # Preview all directions (direction outer loop, cycle inner loop)
     direction_count = 0
+    t_start = time.perf_counter()
 
     for direction in directions:
-        logging.info(f"\n{'='*40}")
-        logging.info(f"DIRECTION: {direction} ({num_cycles} cycles)")
-        logging.info(f"{'='*40}")
-
         for cycle in range(num_cycles):
+            t_cycle_start = time.perf_counter()
+            print(f"\n[CYCLE START] {direction} cycle {cycle+1} at T+{t_cycle_start-t_start:.3f}s", flush=True)
+
             direction_count += 1
 
             # Check if we should continue
             if not presenter.is_running():
-                logging.info("Window closed - stopping")
-                presenter.cleanup()
-                return
-
-            # Wait for ESC release from previous skip
-            if not presenter.wait_for_key_release(glfw.KEY_ESCAPE):
-                logging.info("Window closed - stopping")
                 presenter.cleanup()
                 return
 
             # Baseline period (black screen)
             if baseline_sec > 0:
-                logging.info(f"  Baseline ({baseline_sec}s)...")
                 presenter.show_black(baseline_sec)
 
             # Present this cycle
-            logging.info(f"{direction} cycle {cycle + 1}/{num_cycles} [{direction_count}/{total_directions}]...")
+            t_before_present = time.perf_counter()
+            print(f"  [PRESENT START] at T+{t_before_present-t_start:.3f}s", flush=True)
 
             frames_displayed, was_skipped, elapsed = presenter.present_sweep(
                 stimulus_library[direction],
                 allow_skip=True
             )
 
-            # Report results
-            actual_fps = frames_displayed / elapsed if elapsed > 0 else 0
-            if was_skipped:
-                logging.info(f"  SKIPPED at {frames_displayed}/{frames_per_direction} frames")
-            else:
-                logging.info(f"  {frames_displayed} frames in {elapsed:.2f}s = {actual_fps:.1f} fps")
+            t_after_present = time.perf_counter()
+            print(f"  [PRESENT END] at T+{t_after_present-t_start:.3f}s (sweep={elapsed:.3f}s, overhead={t_after_present-t_before_present-elapsed:.3f}s)", flush=True)
 
             # Between-stimulus interval (black screen)
             if between_sec > 0 and (cycle < num_cycles - 1 or direction != directions[-1]):
-                logging.info(f"  Interval ({between_sec}s)...")
                 presenter.show_black(between_sec)
+
+            t_cycle_end = time.perf_counter()
+            print(f"[CYCLE END] at T+{t_cycle_end-t_start:.3f}s (total cycle time={t_cycle_end-t_cycle_start:.3f}s)", flush=True)
 
     presenter.cleanup()
 

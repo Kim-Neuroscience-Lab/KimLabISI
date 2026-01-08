@@ -511,6 +511,18 @@ class StimulusPresenter:
         # Ensure GL state is ready (only sets up once, keeps state bound)
         self._ensure_gl_ready()
 
+        # Validate window size only on first call
+        if not hasattr(self, '_size_validated'):
+            height, width = frames[0].shape
+            win_width, win_height = glfw.get_window_size(self.window)
+            if width != win_width or height != win_height:
+                raise RuntimeError(
+                    f"Frame size mismatch! Window: {win_width}x{win_height}, Frame: {width}x{height}. "
+                    f"Frames must match window size exactly (no scaling/stretching allowed). "
+                    f"Regenerate stimulus library at correct resolution."
+                )
+            self._size_validated = True
+
         # Get frame dimensions
         height, width = frames[0].shape
 
@@ -531,10 +543,6 @@ class StimulusPresenter:
             glfw.swap_buffers(self.window)
             glfw.poll_events()
             timestamps[i] = time.perf_counter()
-
-        # Show black frame at end of sweep to signal transition
-        GL.glClear(GL.GL_COLOR_BUFFER_BIT)
-        glfw.swap_buffers(self.window)
 
         # Don't unbind GL state - keep it ready for next sweep
         return timestamps

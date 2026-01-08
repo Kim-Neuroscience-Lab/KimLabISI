@@ -272,6 +272,17 @@ See [LICENSE](LICENSE) file for details.
 
 ---
 
+## Documentation
+
+For detailed documentation including planning, architecture, scientific validation, and development guides, see the [`docs/`](docs/) directory:
+
+- **Getting Started**: [`docs/README.md`](docs/README.md) - Documentation index
+- **Current Phase**: [`docs/planning/PHASE_0_CORRECTNESS.md`](docs/planning/PHASE_0_CORRECTNESS.md) - Phase 0 plan
+- **Tasks**: [`docs/TODO.md`](docs/TODO.md) - Project task tracking
+- **Changes**: [`docs/CHANGELOG.md`](docs/CHANGELOG.md) - Version history
+
+---
+
 ## Contact
 
 Kim Neuroscience Lab
